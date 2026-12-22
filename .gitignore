@@ -1,0 +1,12 @@
+node_modules/
+.next/
+next-env.d.ts
+dist/
+*.tsbuildinfo
+.env*
+!.env.example
+*.log
+.DS_Store
+supabase/.temp/
+supabase/.branches/
+*.bundle

@@ -1,0 +1,25 @@
+{
+  "name": "mcp-firewall",
+  "license": "MIT",
+  "private": true,
+  "type": "module",
+  "workspaces": ["packages/*", "apps/*"],
+  "engines": { "node": ">=22.11" },
+  "scripts": {
+    "build:services": "npm run build -w packages/mock-server && npm run build -w packages/proxy",
+    "build": "npm run build:services && npm run build -w apps/dashboard",
+    "dev:mock": "npm run dev -w packages/mock-server",
+    "dev:proxy": "npm run build -w packages/mock-server && npm run dev -w packages/proxy",
+    "dev:dashboard": "npm run dev -w apps/dashboard",
+    "dev": "concurrently -k -n proxy,dashboard \"npm run dev:proxy\" \"npm run dev:dashboard\"",
+    "test": "npm run build:services && node --test tests/*.test.mjs",
+    "demo": "node tests/demo.mjs"
+  },
+  "devDependencies": {
+    "@electric-sql/pglite": "0.6.3",
+    "@types/node": "^22",
+    "concurrently": "^9.2.1",
+    "tsx": "^4.20.6",
+    "typescript": "~5.9.3"
+  }
+}
