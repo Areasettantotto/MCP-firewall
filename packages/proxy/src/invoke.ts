@@ -9,6 +9,7 @@ export async function invoke(params: CallToolRequest["params"], signal: AbortSig
   const input = { tool_name: params.name, arguments_json: params.arguments ?? {} };
   let decision: Decision = "block";
   let error: string | null = null;
+  let rejected = false;
   try {
     const policy = await policyFor(params.name);
     if (!take(params.name, policy.max_calls_per_min))
@@ -25,6 +26,7 @@ export async function invoke(params: CallToolRequest["params"], signal: AbortSig
         throw new McpError(-32003, "Tempo di approvazione scaduto (90s)");
       }
       if (outcome.decision === "rejected") {
+        rejected = true;
         throw new McpError(
           REJECTION_CODE,
           outcome.reason ? "Richiesta rifiutata — " + outcome.reason : "Richiesta rifiutata",
@@ -54,6 +56,7 @@ export async function invoke(params: CallToolRequest["params"], signal: AbortSig
       latency_ms: Math.round(performance.now() - start),
       is_error: error !== null,
       error_message: error,
+      rejected,
     });
   }
 }

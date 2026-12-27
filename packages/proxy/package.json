@@ -3,7 +3,7 @@
   "license": "MIT",
   "private": true,
   "type": "module",
-  "scripts": { "build": "tsc", "dev": "tsx watch src/index.ts --local-telegram-demo", "start": "node dist/index.js" },
+  "scripts": { "build": "tsc", "dev": "tsx watch src/index.ts", "start": "node dist/index.js" },
   "dependencies": {
     "@modelcontextprotocol/sdk": "1.32.3",
     "@supabase/supabase-js": "2.120.1",

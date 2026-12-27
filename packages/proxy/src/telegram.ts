@@ -1,15 +1,21 @@
 import { setTimeout as sleep } from "node:timers/promises";
 import { z } from "zod";
 import { telegram } from "./config.js";
-import { DAY_MS, getDailySummaryStats, type Invocation } from "./audit.js";
+import { DAY_MS, demoOrder, displayTool, getDailySummaryStats, type Invocation } from "./audit.js";
 import type { decide, Source } from "./approvals.js";
 
 type Status = "approved" | "rejected" | "timeout" | "failed";
-type Message = { message_id: number; chat: { id: number }; text?: string };
+type Sender = { id: number; is_bot: boolean };
+type Message = {
+  message_id: number;
+  chat: { id: number; type: string };
+  from?: Sender;
+  text?: string;
+};
 type Update = {
   update_id: number;
   message?: Message;
-  callback_query?: { id: string; data?: string; message?: Message };
+  callback_query?: { id: string; from: Sender; data?: string; message?: Message };
 };
 
 class TelegramError extends Error {
@@ -45,27 +51,6 @@ async function api<T>(method: string, body: object, signal?: AbortSignal): Promi
   return result.result;
 }
 
-function clip(value: string, length: number) {
-  if (value.length <= length) return value;
-  return value.slice(0, length - 1).replace(/[\uD800-\uDBFF]$/, "") + "…";
-}
-
-function escapeHtml(value: string) {
-  return value.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;");
-}
-
-function preview(args: Invocation["arguments_json"]) {
-  const json = JSON.stringify(
-    args,
-    (key, value) =>
-      /password|passwd|secret|token|api[_-]?key|authorization|cookie|private[_-]?key/i.test(key)
-        ? "***"
-        : value,
-    2,
-  );
-  return escapeHtml(clip(json, 1000));
-}
-
 // Store the in-flight delivery too. A dashboard decision can precede sendMessage's reply.
 type Delivery = { messageId: number; text: string };
 const messages = new Map<string, Promise<Delivery | undefined>>();
@@ -73,14 +58,16 @@ const messages = new Map<string, Promise<Delivery | undefined>>();
 export function sendApprovalRequest(approval: Invocation & { id: string }) {
   if (!telegram) return;
   const { chatId } = telegram;
+  const tool = displayTool(approval.tool_name);
+  const order = demoOrder(approval.arguments_json);
+  // Keep unrecognized requests on the dashboard for review.
+  if (tool === "altro" || !order) return;
   const delivery = (async () => {
-    const tool = escapeHtml(clip(approval.tool_name, 160));
+    const hidden = Object.keys(approval.arguments_json).some((key) => key !== "ordineId");
     const text =
-      "🛡 <b>Richiesta MCP</b>\nTool <code>" +
-      tool +
-      "</code>\n<pre>" +
-      preview(approval.arguments_json) +
-      "</pre>";
+      "🛡 <b>Richiesta MCP</b>\nTool <code>" + tool + "</code>" +
+      "\nOrdine: " + order +
+      (hidden ? "\nAltri parametri omessi. Controlla la dashboard prima di decidere." : "");
     const sent = await api<Message>("sendMessage", {
       chat_id: chatId,
       text,
@@ -152,7 +139,7 @@ export function formatDailySummary(stats: Awaited<ReturnType<typeof getDailySumm
     "",
     "Top 3 tool",
     ...topTools.map(
-      ([tool, count], i) => i + 1 + ". " + clip(tool.replace(/\s+/g, " "), 160) + " · " + count,
+      ([tool, count], i) => i + 1 + ". " + displayTool(tool) + " · " + count,
     ),
     ...(total ? [] : ["Nessuna chiamata registrata"]),
   ].join("\n");
@@ -178,11 +165,19 @@ async function handleUpdate(update: Update, resolve: typeof decide) {
   if (!telegram) return;
   const query = update.callback_query;
   const message = query ? query.message : update.message;
-  if (!message?.chat || String(message.chat.id) !== telegram.chatId) return;
+  const sender = query ? query.from : message?.from;
+  if (
+    message?.chat?.type !== "private" ||
+    String(message.chat.id) !== telegram.chatId ||
+    sender?.is_bot !== false ||
+    String(sender.id) !== telegram.chatId
+  ) return;
   if (query) {
     const parsed = parseCallbackData(query.data);
     if (!parsed) return;
-    const ok = await resolve(parsed.id, { decision: parsed.decision }, "Telegram");
+    const sent = await messages.get(parsed.id);
+    const ok = sent && sent.messageId === message.message_id &&
+      await resolve(parsed.id, { decision: parsed.decision }, "Telegram");
     await api("answerCallbackQuery", {
       callback_query_id: query.id,
       text: ok ? "Decisione registrata" : "Richiesta scaduta o non disponibile",

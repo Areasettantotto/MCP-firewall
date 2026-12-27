@@ -52,7 +52,8 @@ export async function ask(input: Invocation, signal: AbortSignal): Promise<Outco
             .from("pending_approvals")
             .update({
               status: result.decision,
-              reason: result.reason ?? null,
+              reason: null,
+              arguments_json: {},
               decided_at: new Date().toISOString(),
             })
             .eq("id", id)
@@ -92,9 +93,11 @@ export async function expireStale() {
     .from("pending_approvals")
     .update({
       status: "timeout",
+      arguments_json: {},
+      reason: null,
       decided_at: new Date().toISOString(),
     })
     .eq("status", "pending")
     .lt("created_at", new Date(Date.now() - duration - 10_000).toISOString());
-  if (error) console.error("Pulizia approvazioni fallita", error.message);
+  if (error) console.error("Pulizia approvazioni fallita");
 }
