@@ -87,7 +87,7 @@ For authenticated operation, create a root `.env` from [.env.example](.env.examp
 
 **Upgrading from a shared key** — Provision two distinct, independent random secrets. Rotate any client key previously used for administration. Update clients and enter only the approval key under **Connessione** in the dashboard. Clear old tab storage. The new key lives in session storage scoped by proxy URL. Save an empty field to remove it. Never put secrets in `NEXT_PUBLIC_*`.
 
-The proxy rejects a single key or equal keys. Production (`NODE_ENV=production`) binds to all IPv4 interfaces and requires both keys. Supabase always requires both keys. The development proxy script passes `--local-telegram-demo` so the loopback mock can use Telegram without proxy keys. The flag never disables configured keys or relaxes production requirements. Health is public. Browser origin checks supplement bearer authentication.
+The proxy rejects a single key or equal keys. Production (`NODE_ENV=production`) binds to all IPv4 interfaces and requires both keys. Enabling Telegram or Supabase requires both keys even in development. For the keyless loopback demo, leave both integrations unconfigured. Health is public. Browser origin checks supplement bearer authentication.
 
 **Upgrading policies** — Review enabled rules before switching. Add an exact rule for each intended tool that previously relied on implicit access. Inspect broad wildcards. Local startup and the initial SQL migration already seed both demo rules. Existing databases do not need a schema change or a repeat migration.
 
@@ -103,9 +103,11 @@ The final read and downstream dispatch are separate operations. Changes after th
 
 ## Dashboard and audit
 
-Without Supabase the dashboard reads the proxy's administrative API every 1.5 seconds and shows the latest 100 events. **Policy** manages rules and **Approvazioni** handles decisions. The **Audit log** records the policy decision, latency including human wait time, `is_error` and error details. An approved call can still fail. A failed final policy check is logged as BLOCK. Rejection is ASK with MCP error `-32004`. Expiry is TIMEOUT.
+Without Supabase the dashboard reads the proxy's administrative API every 1.5 seconds and shows the latest 100 events. **Policy** manages rules and **Approvazioni** handles decisions. The **Audit log** records the policy decision, latency including human wait time, `is_error` and a standardized error description. An approved call can still fail. A failed final policy check is logged as BLOCK. Rejection is ASK with MCP error `-32004`. Expiry is TIMEOUT.
 
-Arguments and error text can contain sensitive data. Local history is volatile. Supabase audit inserts run asynchronously and may be lost on shutdown or write failure. Sessions, timers and approval callbacks remain process-local even with persistence. After restart the proxy expires abandoned pending rows without replaying them.
+New audit events retain only recognized mock tool names and demo order IDs (`ORD-101` or `ORD-102`) from the call. Other tool names are grouped under `altro`. Free text, extra arguments and raw error details are omitted. The dashboard still displays full pending requests. The caller can receive a rejection reason and the downstream mock receives the original arguments on dispatch. Use synthetic data only.
+
+Local history is volatile. Supabase audit inserts run asynchronously and may be lost on shutdown or write failure. Sessions, timers and approval callbacks remain process-local even with persistence. In Supabase, a successful decision or expiry clears the pending row's arguments and reason in the same update. Abandoned pending rows are expired without replay, including after a restart. Failed updates can leave data pending until cleanup succeeds. Existing audit records and finalized approval rows are unchanged.
 
 ## Optional Supabase
 
@@ -126,9 +128,9 @@ returning id;
 
 Create a dedicated bot with [BotFather](https://t.me/BotFather), send it a private message and obtain the numeric chat ID using [getUpdates](https://core.telegram.org/bots/api#getupdates) from a trusted environment. Keep the token out of logs and shell history. Set `TELEGRAM_BOT_TOKEN` and `TELEGRAM_CHAT_ID`. Use one polling process per bot with no active webhook.
 
-For a **local demo** on a trusted machine, leave both proxy keys empty and Supabase unconfigured. Run `npm run dev` and open [the dashboard](http://localhost:3000). No key entry is needed. Local processes can submit calls, trigger bot notifications and decide requests. Never expose or forward these ports. To require authentication locally, set both proxy keys and enter only the approval key in **Connessione**. Direct proxy startup with Telegram outside the demo requires both keys.
+**Upgrading a Telegram demo** — Set independent `MCP_API_KEY` and `MCP_APPROVAL_KEY` secrets and enter only the approval key in **Connessione**. The former `--local-telegram-demo` flag no longer permits keyless access. Setting only one Telegram field or using a group ID prevents startup. To disable Telegram, clear both bot token and chat ID.
 
-Restart the proxy and run the demo. The authorized chat receives a truncated argument preview and approval buttons. Filtering common secret field names cannot guarantee redaction. Authorization uses the chat ID, so use a private chat. A Telegram outage leaves the dashboard available.
+Restart the proxy and run the demo. Use a private chat with a positive ID. Commands and decisions require the configured non-bot sender in that private chat. A decision must match the specific bot message for the pending request. Only recognized mock tools and order IDs get approval buttons. Other requests require dashboard review. The bot omits extra arguments, including `motivo`. Inspect the dashboard before deciding if details are omitted. A Telegram outage leaves the dashboard available.
 
 Use `/stats` or `/riepilogo` for the last 24 hours. The daily summary includes decision counts, top tools and mean latency. ASK approvals include downstream errors. Local counts cover only the current process lifetime. With Supabase, if the service role has only the explicit audit insert grant, an administrator must grant the summary reader access to the columns it uses.
 

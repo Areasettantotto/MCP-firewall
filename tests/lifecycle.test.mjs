@@ -13,7 +13,7 @@ const { invoke } = await import("../packages/proxy/dist/invoke.js");
 const { pending, decide } = await import("../packages/proxy/dist/approvals.js");
 const { localRules, policyFor, take } = await import("../packages/proxy/dist/policy.js");
 const { downstream } = await import("../packages/proxy/dist/downstream.js");
-const { recent } = await import("../packages/proxy/dist/audit.js");
+const { recent, audit } = await import("../packages/proxy/dist/audit.js");
 
 const rule = (tool_pattern) => ({
   tool_pattern, action: "ask", id: randomUUID(), enabled: true,
@@ -156,4 +156,17 @@ test("POL-01: local precedence is independent of row order", async (t) => {
       assert.equal((await policyFor("foo")).id, winner.id, label);
     }
   }
+});
+
+test("local audit discards unknown names, free text, nested arguments and arbitrary errors", () => {
+  audit({
+    tool_name: "sentinel-name",
+    arguments_json: { ordineId: "sentinel-id", note: { nested: "sentinel-text" } },
+    decision: "ask", latency_ms: 2, is_error: true,
+    error_message: "MCP error -32004: sentinel-error",
+  });
+  assert.equal(recent[0].tool_name, "altro");
+  assert.deepEqual(recent[0].arguments_json, {});
+  assert.equal(recent[0].error_message, "Errore del tool");
+  assert.doesNotMatch(JSON.stringify(recent[0]), /sentinel/);
 });

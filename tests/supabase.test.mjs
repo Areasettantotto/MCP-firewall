@@ -42,7 +42,7 @@ test("Supabase JS: cache, inserimento, decisione atomica e audit", { timeout: 10
         ]),
       );
     } else if (req.method === "PATCH") {
-      res.end(JSON.stringify({ id: url.searchParams.get("id").slice(3) }));
+      res.end(JSON.stringify({ id: url.searchParams.get("id")?.slice(3) }));
     } else {
       res.writeHead(201);
       res.end();
@@ -55,13 +55,13 @@ test("Supabase JS: cache, inserimento, decisione atomica e audit", { timeout: 10
     TELEGRAM_CHAT_ID: "",
     TELEGRAM_DAILY_SUMMARY_HOUR: "",
     MCP_API_KEY: "test",
-  MCP_APPROVAL_KEY: "admin",
-  NODE_ENV: "test",
+    MCP_APPROVAL_KEY: "admin",
+    NODE_ENV: "test",
     SUPABASE_URL: "http://127.0.0.1:" + rest.address().port,
     SUPABASE_SERVICE_ROLE_KEY: "test-service-key",
   });
   const { policyFor } = await import("../packages/proxy/dist/policy.js");
-  const { ask, pending, decide } = await import("../packages/proxy/dist/approvals.js");
+  const { ask, pending, decide, expireStale } = await import("../packages/proxy/dist/approvals.js");
   const { audit, getDailySummaryStats } = await import("../packages/proxy/dist/audit.js");
   const results = await Promise.all([policyFor("write_one"), policyFor("write_two")]);
   assert.deepEqual(
@@ -70,21 +70,29 @@ test("Supabase JS: cache, inserimento, decisione atomica e audit", { timeout: 10
   );
   assert.equal((await policyFor("write_three")).max_calls_per_min, 5);
   assert.equal(calls.length, 1);
-  const input = { tool_name: "cancella_ordine", arguments_json: { ordineId: "ORD-102" } };
+  const input = {
+    tool_name: "cancella_ordine",
+    arguments_json: { ordineId: "ORD-102", motivo: "sentinel-note" },
+  };
   const request = ask(input, new AbortController().signal);
   const id = pending()[0].id;
   assert.deepEqual(
-    await Promise.all([decide(id, { decision: "approved" }), decide(id, { decision: "rejected" })]),
+    await Promise.all([decide(id, { decision: "approved", reason: "sentinel-reason" }), decide(id, { decision: "rejected" })]),
     [true, false],
   );
   assert.equal((await request).decision, "approved");
   assert.equal(calls[1].data.status, "pending");
   assert.equal(calls[2].url.searchParams.get("status"), "eq.pending");
   assert.equal(calls[2].data.status, "approved");
-  audit({ ...input, decision: "ask", is_error: false, error_message: null, latency_ms: 25 });
+  assert.deepEqual(calls[1].data.arguments_json, input.arguments_json);
+  assert.deepEqual(calls[2].data.arguments_json, {});
+  assert.equal(calls[2].data.reason, null);
+  audit({ ...input, decision: "ask", is_error: true, error_message: "sentinel-error", latency_ms: 25 });
   for (let i = 0; i < 50 && calls.length < 4; i++) await sleep(20);
   assert.equal(calls[3].table, "audit_logs");
   assert.equal(calls[3].data.latency_ms, 25);
+  assert.deepEqual(calls[3].data.arguments_json, { ordineId: "ORD-102" });
+  assert.doesNotMatch(JSON.stringify(calls[3].data), /sentinel/);
   const since = new Date(Date.now() - 86400000).toISOString();
   const stats = await getDailySummaryStats(since);
   assert.equal(stats.total, 2);
@@ -93,4 +101,11 @@ test("Supabase JS: cache, inserimento, decisione atomica e audit", { timeout: 10
   assert.equal(stats.averageLatencyMs, 10);
   assert.equal(calls[4].url.searchParams.getAll("created_at")[0], "gte." + since);
   assert.equal(calls[5].url.searchParams.get("offset"), "1");
+  assert.deepEqual(stats.topTools, [["altro", 2]]);
+  await expireStale();
+  assert.equal(calls[6].url.searchParams.get("status"), "eq.pending");
+  assert.match(calls[6].url.searchParams.get("created_at"), /^lt\./);
+  assert.equal(calls[6].data.status, "timeout");
+  assert.deepEqual(calls[6].data.arguments_json, {});
+  assert.equal(calls[6].data.reason, null);
 });

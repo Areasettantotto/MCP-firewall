@@ -11,7 +11,7 @@ Object.assign(process.env, {
   MCP_APPROVAL_KEY: "admin",
   NODE_ENV: "test",
   TELEGRAM_BOT_TOKEN: "123:test",
-  TELEGRAM_CHAT_ID: "-12345",
+  TELEGRAM_CHAT_ID: "12345",
   TELEGRAM_DAILY_SUMMARY_HOUR: "",
 });
 
@@ -22,10 +22,11 @@ const { ask, decide, pending } = await import("../packages/proxy/dist/approvals.
 const { audit, getDailySummaryStats, DAY_MS, recent } = await import("../packages/proxy/dist/audit.js");
 
 const input = {
-  tool_name: "test_<ordine>",
-  arguments_json: { token: "nascosto", value: "x".repeat(5000) },
+  tool_name: "cancella_ordine",
+  arguments_json: { ordineId: "ORD-101", token: "nascosto", motivo: "privato", value: "x".repeat(5000) },
 };
-const message = { message_id: 12, chat: { id: -12345 } };
+const sender = { id: 12345, is_bot: false };
+const message = { message_id: 12, chat: { type: "private", id: 12345 }, from: sender };
 const json = (result) => Response.json({ ok: true, result });
 
 function mockTelegram(t, send) {
@@ -67,20 +68,22 @@ test(
     const [{ id }] = pending();
     await flush();
     const request = calls[0].body;
-    assert.equal(request.chat_id, "-12345");
-    assert.match(request.text, /&lt;ordine&gt;/);
-    assert(!request.text.includes("nascosto"));
-    assert(request.text.length < 1500 && request.text.includes("…"));
+    assert.equal(request.chat_id, "12345");
+    assert.match(request.text, /cancella_ordine/);
+    assert.match(request.text, /ORD-101/);
+    assert.match(request.text, /omessi/);
+    assert.doesNotMatch(request.text, /nascosto|privato|xxxx/);
+    assert(request.text.length < 1500);
     assert.deepEqual(
       request.reply_markup.inline_keyboard[0].map((b) => b.callback_data),
       ["approve:" + id, "reject:" + id],
     );
-    const callback = { id: "q1", message, data: "approve:" + id };
+    const callback = { id: "q1", from: sender, message, data: "approve:" + id };
     polls[0].resolve(
       json([
         {
           update_id: 5,
-          callback_query: { ...callback, from: { id: -12345 }, message: { chat: { id: 12345 } } },
+          callback_query: { ...callback, message: { chat: { type: "private", id: 23456 } } },
         },
         { update_id: 6, message: { chat: { id: -123456 }, text: "/stats" } },
         { update_id: 7, callback_query: { id: "q2", data: "reject:" + id } },
@@ -128,12 +131,13 @@ test("risposta dashboard prima della consegna e timeout automatico", async (t) =
 test("riepilogo su comando e alle 20 locali, anche oltre i 100 eventi della dashboard", async (t) => {
   const now = new Date(2026, 1, 1, 19, 59, 59).getTime();
   t.mock.timers.enable({ apis: ["Date", "setTimeout"], now: now - DAY_MS - 1 });
-  function record(tool_name, decision, error_message = null) {
+  function record(tool_name, decision, error_message = null, rejected = false) {
     audit({
       tool_name,
       decision,
       arguments_json: {},
       error_message,
+      rejected,
       is_error: !!error_message,
       latency_ms: 10,
     });
@@ -144,10 +148,10 @@ test("riepilogo su comando e alle 20 locali, anche oltre i 100 eventi della dash
   const empty = await getDailySummaryStats(new Date(now - DAY_MS).toISOString());
   assert.equal(empty.total, 0);
   assert.match(formatDailySummary(empty), /Latenza media: 0 ms/);
-  for (let i = 0; i < 101; i++) record("read", "allow");
-  record("write", "ask");
-  record("write", "ask", "MCP error -32004: Richiesta rifiutata");
-  record("write", "ask", "Errore del tool");
+  for (let i = 0; i < 101; i++) record("verifica_stato_ordine", "allow");
+  record("cancella_ordine", "ask");
+  record("cancella_ordine", "ask", "private reason", true);
+  record("cancella_ordine", "ask", "Errore del tool");
   record("other", "block");
   record("other", "timeout");
   record("last", "timeout");
@@ -156,9 +160,9 @@ test("riepilogo su comando e alle 20 locali, anche oltre i 100 eventi della dash
   assert.equal(stats.total, 107);
   assert.deepEqual(stats.counts, { allow: 101, ask: 2, rejected: 1, block: 1, timeout: 2 });
   assert.deepEqual(stats.topTools, [
-    ["read", 101],
-    ["write", 3],
-    ["other", 2],
+    ["verifica_stato_ordine", 101],
+    ["altro", 3],
+    ["cancella_ordine", 3],
   ]);
   polls[0].resolve(
     json(
@@ -206,13 +210,67 @@ test("Telegram approval cannot override a new BLOCK", { timeout: 3000 }, async (
   const dispatch = t.mock.method(downstream, "callTool");
   const { polls } = mockTelegram(t);
   const rule = localRules.find((row) => row.action === "ask");
-  const result = invoke({ name: rule.tool_pattern }, new AbortController().signal);
+  const result = invoke({ name: rule.tool_pattern, arguments: { ordineId: "ORD-101" } }, new AbortController().signal);
   await flush();
   const [{ id }] = pending();
   rule.action = "block";
-  const callback = { id: "q", message, data: "approve:" + id };
+  const callback = { id: "q", from: sender, message, data: "approve:" + id };
   polls[0].resolve(json([{ update_id: 1, callback_query: callback }]));
   await assert.rejects(result, /Policy modificata/);
   assert.equal(dispatch.mock.callCount(), 0);
   assert.equal(recent[0].decision, "block");
+});
+
+test("Telegram ignores non-private chats and missing, bot or different senders", { timeout: 3000 }, async (t) => {
+  const { calls, polls } = mockTelegram(t);
+  const outcome = ask(input, new AbortController().signal);
+  const [{ id }] = pending();
+  await flush();
+  const invalid = [
+    { ...message, chat: { ...message.chat, type: "group" } },
+    { ...message, from: undefined },
+    { ...message, from: { ...sender, is_bot: true } },
+    { ...message, from: { ...sender, id: 54321 } },
+  ];
+  const updates = invalid.flatMap((msg, i) => [
+    { update_id: i * 2, message: { ...msg, text: "/stats" } },
+    { update_id: i * 2 + 1, callback_query: {
+      id: "q", message: { ...msg, from: sender }, from: msg.from, data: "approve:" + id,
+    } },
+  ]);
+  updates.push({ update_id: 8, callback_query: {
+    id: "q", message: { ...message, message_id: 17 }, from: sender, data: "approve:" + id,
+  } });
+  polls[0].resolve(json(updates));
+  await flush();
+  assert.equal(pending().length, 1);
+  assert.deepEqual(calls.map(c => c.method), ["sendMessage", "answerCallbackQuery"]);
+  assert.match(calls[1].body.text, /non disponibile/);
+  assert(await decide(id, { decision: "rejected" }));
+  assert.equal((await outcome).decision, "rejected");
+  await flush();
+});
+
+test("unknown tool name and free-form data never appear on Telegram", async (t) => {
+  const { calls, polls } = mockTelegram(t);
+  for (const [tool_name, ordineId] of [["sentinel-name", "ORD-101"], ["cancella_ordine", "sentinel-id"]]) {
+    const outcome = ask({
+      tool_name, arguments_json: { ordineId, dettagli: { note: "sentinel-text" } },
+    }, new AbortController().signal);
+    await flush();
+    const [{ id }] = pending();
+    polls.at(-1).resolve(json([{ update_id: polls.length, callback_query: {
+      id: "q", message, from: sender, data: "approve:" + id,
+    } }]));
+    await flush();
+    assert(await decide(id, { decision: "rejected" }));
+    assert.equal((await outcome).decision, "rejected");
+  }
+  assert.deepEqual(calls.map(c => c.method), ["answerCallbackQuery", "answerCallbackQuery"]);
+  assert.doesNotMatch(JSON.stringify(calls), /sentinel/);
+  const summary = formatDailySummary({
+    total: 1, averageLatencyMs: 1, topTools: [["sentinel-name", 1]],
+    counts: { allow: 0, ask: 0, rejected: 0, block: 1, timeout: 0 },
+  });
+  assert.doesNotMatch(summary, /sentinel/);
 });

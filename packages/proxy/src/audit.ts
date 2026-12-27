@@ -34,7 +34,7 @@ function metric(
     row.decision === "ask" && row.error_message?.startsWith("MCP error " + REJECTION_CODE + ":");
   return {
     time: Date.parse(row.created_at),
-    tool: row.tool_name,
+    tool: displayTool(row.tool_name),
     decision: rejected ? "rejected" : row.decision,
     latency: row.latency_ms,
   };
@@ -89,8 +89,39 @@ export async function getDailySummaryStats(sinceIso: string) {
   return { total, counts, topTools, averageLatencyMs: total ? Math.round(sum / total) : 0 };
 }
 
-export function audit(event: Event) {
-  const row = { ...event, id: randomUUID(), created_at: new Date().toISOString() };
+// This preview only routes calls to the two bundled mock tools. Never copy
+// arbitrary client input into history, external notifications or summaries.
+export function displayTool(name: string) {
+  return name === "verifica_stato_ordine" || name === "cancella_ordine" ? name : "altro";
+}
+
+export function demoOrder(args: Invocation["arguments_json"]) {
+  const id = args.ordineId;
+  return id === "ORD-101" || id === "ORD-102" ? id : undefined;
+}
+
+function auditError(event: Event & { rejected?: boolean }) {
+  if (!event.is_error) return null;
+  if (event.decision === "timeout") return "Tempo di approvazione scaduto";
+  if (event.decision === "block") return "Chiamata bloccata";
+  if (event.decision === "ask" && event.rejected)
+    return "MCP error " + REJECTION_CODE + ": Richiesta rifiutata";
+  if (event.error_message === "Ordine inesistente") return "Ordine inesistente";
+  return "Errore del tool";
+}
+
+export function audit(event: Event & { rejected?: boolean }) {
+  const ordineId = demoOrder(event.arguments_json);
+  const row = {
+    id: randomUUID(),
+    created_at: new Date().toISOString(),
+    tool_name: displayTool(event.tool_name),
+    arguments_json: ordineId ? { ordineId } : {},
+    decision: event.decision,
+    latency_ms: event.latency_ms,
+    is_error: event.is_error,
+    error_message: auditError(event),
+  };
   if (!db) {
     trimMetrics(Date.now());
     metrics.push(metric(row));
@@ -99,8 +130,8 @@ export function audit(event: Event) {
     return;
   }
   setImmediate(() => {
-    void Promise.resolve(db!.from("audit_logs").insert(row).throwOnError()).catch((error) =>
-      console.error("Scrittura audit fallita", error.message),
+    void Promise.resolve(db!.from("audit_logs").insert(row).throwOnError()).catch(() =>
+      console.error("Scrittura audit fallita"),
     );
   });
 }

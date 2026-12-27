@@ -109,14 +109,10 @@ if (db) {
 }
 let stopTelegram: (() => void) | undefined;
 const http = app.listen(port, host, () => {
-  console.error("Proxy pronto su http://" + host + ":" + port);
+  console.error("Proxy MCP pronto");
   if (telegram) {
     stopTelegram = startTelegram(decide);
-    console.error(
-      "Telegram attivo — long polling e riepilogo alle " +
-        String(telegram.hour).padStart(2, "0") +
-        ":00 locali",
-    );
+    console.error("Telegram attivo — long polling e riepilogo giornaliero");
   } else {
     console.error("Telegram disabilitato — token o chat ID assente");
   }

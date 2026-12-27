@@ -124,6 +124,8 @@ test("SSE → policy → stdio, decisioni e audit", { timeout: 20000 }, async (t
     logs.map((r) => r.decision),
     ["block", "block", "allow", "ask", "ask", "allow"],
   );
+  assert.doesNotMatch(JSON.stringify(logs), /motivo test/);
+  assert(logs.some((r) => r.error_message === "MCP error -32004: Richiesta rifiutata"));
   assert.equal(logs[4].is_error, true);
   assert.equal(logs[3].is_error, false);
 
@@ -178,7 +180,7 @@ const demoEnv = {
 };
 const demoFlag = "--local-telegram-demo";
 
-test("Telegram demo is explicit and cannot bypass startup checks", () => {
+test("Telegram requires two keys even with the legacy demo flag", () => {
   const check = (env, args = [demoFlag]) => {
     const result = spawnSync(process.execPath, ["packages/proxy/dist/config.js", ...args], {
       env: { ...demoEnv, ...env },
@@ -197,20 +199,31 @@ test("Telegram demo is explicit and cannot bypass startup checks", () => {
     SUPABASE_URL: "http://127.0.0.1:1",
     SUPABASE_SERVICE_ROLE_KEY: "fixture",
   }), 1);
-  assert.equal(check({}), 0);
+  assert.equal(check({}), 1);
+  const keys = { MCP_API_KEY: "test", MCP_APPROVAL_KEY: "admin" };
+  assert.equal(check(keys, []), 0);
+  assert.equal(check({ ...keys, TELEGRAM_CHAT_ID: "-12345" }), 1);
+  assert.equal(check({ ...keys, TELEGRAM_BOT_TOKEN: "" }), 1);
+  assert.equal(check({ ...keys, TELEGRAM_CHAT_ID: "" }), 1);
+  const local = { TELEGRAM_BOT_TOKEN: "", TELEGRAM_CHAT_ID: "" };
+  assert.equal(check(local, []), 0);
+  assert.equal(check({ ...local, SUPABASE_URL: "http://127.0.0.1:1",
+    SUPABASE_SERVICE_ROLE_KEY: "fixture" }), 1);
 });
 
 for (const authenticated of [false, true]) {
-  const mode = authenticated ? "keeps configured keys" : "works without dashboard credentials";
-  test("local Telegram demo " + mode, { timeout: 15000 }, async (t) => {
+  const mode = authenticated ? "authenticated Telegram" : "without Telegram or keys";
+  test("local demo " + mode, { timeout: 15000 }, async (t) => {
     const listener = createServer().listen(0, "127.0.0.1");
     await once(listener, "listening");
     const port = listener.address().port;
     await new Promise((resolve) => listener.close(resolve));
     const url = "http://127.0.0.1:" + port;
-    const keys = authenticated ? { MCP_API_KEY: "test", MCP_APPROVAL_KEY: "admin" } : {};
+    const keys = authenticated
+      ? { MCP_API_KEY: "test", MCP_APPROVAL_KEY: "admin" }
+      : { TELEGRAM_BOT_TOKEN: "", TELEGRAM_CHAT_ID: "" };
     const proxy = spawn(process.execPath, [
-      "--import", "./tests/telegram-stub.mjs", "packages/proxy/dist/index.js", demoFlag,
+      "--import", "./tests/telegram-stub.mjs", "packages/proxy/dist/index.js",
     ], {
       env: { ...demoEnv, ...keys, PORT: String(port) },
       stdio: ["ignore", "pipe", "inherit"],
@@ -219,11 +232,12 @@ for (const authenticated of [false, true]) {
     let events = "";
     proxy.stdout.on("data", (chunk) => { events += chunk; });
     for (let i = 0; i < 100; i++) {
-      if (events.includes("getUpdates")) break;
+      if ((await fetch(url + "/health").catch(() => null))?.ok &&
+        (!authenticated || events.includes("getUpdates"))) break;
       assert.equal(proxy.exitCode, null);
       await sleep(50);
     }
-    assert.match(events, /getUpdates/);
+    assert.equal(events.includes("getUpdates"), authenticated);
     const origin = demoEnv.DASHBOARD_ORIGIN;
     const api = (path, headers = {}) => fetch(url + "/api/" + path, { headers: { origin, ...headers } });
     assert.equal((await api("policies", { origin: "https://example.org" })).status, 403);
@@ -231,6 +245,10 @@ for (const authenticated of [false, true]) {
       assert.equal((await api("policies")).status, 401);
       assert.equal((await api("policies", { authorization: "Bearer test" })).status, 401);
       assert.equal((await api("policies", { authorization: "Bearer admin" })).status, 200);
+      const client = await connect(url, "test");
+      t.after(() => client.close());
+      assert.match((await call(client, "cancella_ordine")).content[0].text, /cancellato/);
+      assert.match(events, /sendMessage/);
       return;
     }
     const externalHost = get(url + "/api/policies", { headers: { host: "example.org" } });
@@ -244,10 +262,59 @@ for (const authenticated of [false, true]) {
     const client = await connect(url);
     t.after(() => client.close());
     assert.match((await call(client, "verifica_stato_ordine")).content[0].text, /preparazione/);
-    assert.match((await call(client, "cancella_ordine")).content[0].text, /cancellato/);
-    assert.match(events, /sendMessage/);
+    const result = call(client, "cancella_ordine");
+    let row;
+    for (let i = 0; i < 50 && !row; i++) {
+      [row] = await (await api("pending_approvals")).json();
+      if (!row) await sleep(20);
+    }
+    assert.ok(row);
+    const decision = await fetch(url + "/api/approvals/" + row.id + "/decide", {
+      method: "POST", headers: { origin, "content-type": "application/json" },
+      body: JSON.stringify({ decision: "approved" }),
+    });
+    assert.equal(decision.status, 204);
+    assert.match((await result).content[0].text, /cancellato/);
+    assert.doesNotMatch(events, /sendMessage|getUpdates/);
     const [event] = await (await api("audit_logs")).json();
     assert.equal(event.decision, "ask");
     assert.equal(event.is_error, false);
   });
 }
+
+test("demo uses a fixed refusal message without operator text", { timeout: 15000 }, async (t) => {
+  const listener = createServer().listen(0, "127.0.0.1");
+  await once(listener, "listening");
+  const port = listener.address().port;
+  await new Promise((resolve) => listener.close(resolve));
+  const url = "http://127.0.0.1:" + port;
+  const env = {
+    ...demoEnv, PORT: String(port), NEXT_PUBLIC_PROXY_URL: url,
+    TELEGRAM_BOT_TOKEN: "", TELEGRAM_CHAT_ID: "",
+  };
+  const proxy = spawn(process.execPath, ["packages/proxy/dist/index.js"], { env });
+  t.after(() => proxy.kill());
+  for (let i = 0; i < 100; i++) {
+    if ((await fetch(url + "/health").catch(() => null))?.ok) break;
+    await sleep(50);
+  }
+  const demo = spawn(process.execPath, ["tests/demo.mjs"], { env });
+  t.after(() => demo.kill());
+  const done = once(demo, "close");
+  let output = "";
+  for (const stream of [demo.stdout, demo.stderr]) stream.on("data", chunk => { output += chunk; });
+  let row;
+  for (let i = 0; i < 100 && !row; i++) {
+    [row] = await (await fetch(url + "/api/pending_approvals")).json();
+    if (!row) await sleep(50);
+  }
+  assert.ok(row);
+  const response = await fetch(url + "/api/approvals/" + row.id + "/decide", {
+    method: "POST", headers: { "content-type": "application/json" },
+    body: JSON.stringify({ decision: "rejected", reason: "sentinel-private" }),
+  });
+  assert.equal(response.status, 204);
+  assert.equal((await done)[0], 1);
+  assert.match(output, /Richiesta rifiutata/);
+  assert.doesNotMatch(output, /sentinel-private/);
+});

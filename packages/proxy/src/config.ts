@@ -24,6 +24,9 @@ const env = z
   })
   .parse(process.env);
 
+if (!!env.TELEGRAM_BOT_TOKEN !== !!env.TELEGRAM_CHAT_ID)
+  throw new Error("Configurazione Telegram incompleta");
+
 export const port = env.PORT;
 export const telegram =
   env.TELEGRAM_BOT_TOKEN && env.TELEGRAM_CHAT_ID
@@ -31,7 +34,7 @@ export const telegram =
         token: env.TELEGRAM_BOT_TOKEN,
         chatId: z
           .string()
-          .regex(/^-?[1-9]\d*$/, "TELEGRAM_CHAT_ID deve essere numerico")
+          .regex(/^[1-9]\d*$/, "TELEGRAM_CHAT_ID richiede una chat privata")
           .parse(env.TELEGRAM_CHAT_ID),
         hour: env.TELEGRAM_DAILY_SUMMARY_HOUR,
       }
@@ -58,14 +61,11 @@ export function bindHost(
   return production ? "0.0.0.0" : "127.0.0.1";
 }
 
-// Only the dev script opts in. Production and Supabase always require both keys.
-const telegramDemo = telegram !== null && process.argv.slice(2).includes("--local-telegram-demo");
-const hasTelegramSettings = !!(env.TELEGRAM_BOT_TOKEN || env.TELEGRAM_CHAT_ID);
 export const host = bindHost(
   process.env.NODE_ENV === "production",
   key,
   approvalKey,
-  !!env.SUPABASE_SERVICE_ROLE_KEY || (hasTelegramSettings && !telegramDemo),
+  !!env.SUPABASE_SERVICE_ROLE_KEY || telegram !== null,
   origin,
 );
 const url = env.SUPABASE_URL || env.NEXT_PUBLIC_SUPABASE_URL;
