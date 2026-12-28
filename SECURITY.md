@@ -17,6 +17,10 @@ Include the affected revision, a minimal reproduction with synthetic data, expec
 - Keep secrets out of source control, browser environment variables, images and logs. Rotate exposed credentials at their issuer, replace local copies and restart affected services. Never distribute a Supabase service role key to clients.
 - Restrict network access and terminate TLS before exposing authenticated HTTP. Set the exact browser origin. Use a single proxy instance and review broad wildcard rules.
 
+## Filesystem pilot
+
+The [RC4.5 launcher](scripts/rc43/README.md) is for local synthetic data only. The server sees a read-only volume. Only the host launcher handles Docker. The Filesystem proxy runs separately as UID 10001 without mounts. Its dedicated bridge permits outbound networking. Use a trusted local Docker engine with no unauthenticated TCP daemon. The Filesystem server remains offline. The adapter exposes two operations, rejects wildcard grants and treats an exact read ALLOW as BLOCK. Pending reviews contain only public metadata. No file contents or internal names belong in logs, review rows or Telegram. Never publish personal files or credentials.
+
 ## Limitations
 
 Approval revalidation cannot make a database read and tool dispatch atomic. A change after the final read may be missed. Human consent is separate from execution success. Retries can repeat side effects. Rate limits and pending requests are process-local.

@@ -39,6 +39,28 @@ function Empty() {
   );
 }
 
+function filesystemReview(item: RequestRow) {
+  const read = item.tool_name === "filesystem__read_text_file";
+  const data = item.arguments_json;
+  if (!data || typeof data !== "object" || Array.isArray(data)) return null;
+  const { collection, revision, file_id, bytes } = data as Record<string, unknown>;
+  if (collection !== "demo-v1" || typeof revision !== "string" ||
+      !/^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/.test(revision)) return null;
+  if (read && (typeof file_id !== "string" || !/^[a-z0-9][a-z0-9_-]{0,47}[.](txt|md)$/.test(file_id)
+      || typeof bytes !== "number" || !Number.isInteger(bytes) || bytes < 0 || bytes > 65536)) return null;
+  if (!read && item.tool_name !== "filesystem__list_directory") return null;
+  if (Object.keys(data).length !== (read ? 4 : 2)) return null;
+  return (
+    <div className="file-review">
+      <strong>{read ? "Lettura di un documento" : "Elenco dei documenti"}</strong>
+      {read && <p><code>{String(file_id)}</code> · {Number(bytes).toLocaleString("it-IT")} byte</p>}
+      <p>Raccolta <code>{collection}</code> · Revisione <code>{revision}</code></p>
+      <p>{read ? "Il client riceverà il testo completo una sola volta." :
+        "Il client riceverà i nomi pubblici e le dimensioni dei documenti."}</p>
+    </div>
+  );
+}
+
 function Card({
   item,
   decide,
@@ -46,6 +68,8 @@ function Card({
   item: RequestRow;
   decide: (decision: string, reason?: string) => void;
 }) {
+  const filesystem = item.tool_name.startsWith("filesystem__");
+  const review = filesystem ? filesystemReview(item) : null;
   const [reason, setReason] = useState("");
   const [now, setNow] = useState(Date.now);
   useEffect(() => {
@@ -69,16 +93,17 @@ function Card({
         </span>
       </div>
       <progress max={90} value={seconds} aria-label="Secondi residui" />
-      <pre>{JSON.stringify(item.arguments_json, null, 2)}</pre>
+      {filesystem ? review ?? <p role="alert">Dati non validi. Puoi solo rifiutare la richiesta.</p> :
+        <pre>{JSON.stringify(item.arguments_json, null, 2)}</pre>}
       <div className="flex flex-wrap gap-3">
-        <input
+        {!filesystem && <input
           className="flex-1 min-w-48"
           maxLength={500}
           placeholder="Motivo del rifiuto (facoltativo)"
           aria-label="Motivo del rifiuto"
           value={reason}
           onChange={(e) => setReason(e.target.value)}
-        />
+        />}
         <button
           className="reject"
           disabled={!seconds}
@@ -87,7 +112,7 @@ function Card({
           <X size={17} />
           Rifiuta
         </button>
-        <button className="approve" disabled={!seconds} onClick={() => decide("approved")}>
+        <button className="approve" disabled={!seconds || (filesystem && !review)} onClick={() => decide("approved")}>
           <Check size={17} />
           Approva
         </button>

@@ -1,4 +1,5 @@
-FROM node:22-bookworm-slim AS build
+ARG NODE_BASE=node:22-bookworm-slim
+FROM ${NODE_BASE} AS build
 WORKDIR /app
 COPY package*.json ./
 COPY packages/mock-server/package.json packages/mock-server/
@@ -8,7 +9,7 @@ RUN npm ci --workspace packages/mock-server --workspace packages/proxy --include
 COPY packages packages
 RUN npm run build:services && npm prune --omit=dev --workspace packages/mock-server --workspace packages/proxy
 
-FROM node:22-bookworm-slim
+FROM ${NODE_BASE}
 WORKDIR /app
 ENV NODE_ENV=production
 COPY --from=build /app/node_modules node_modules

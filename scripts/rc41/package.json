@@ -1,0 +1,8 @@
+{
+  "name": "firewall-filesystem-pilot",
+  "private": true,
+  "version": "0.4.1",
+  "dependencies": {
+    "@modelcontextprotocol/server-filesystem": "2.6.0"
+  }
+}

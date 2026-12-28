@@ -12,3 +12,10 @@ supabase/.branches/
 *.bundle
 
 .venv-time/
+
+# Local Filesystem verification reports
+.rc41/
+.rc42/
+.rc43/
+.rc44/
+.rc45/

@@ -8,7 +8,7 @@ if (process.env.NODE_ENV !== "test")
 const optional = z.preprocess((value) => value || undefined, z.string().trim().min(1).optional());
 const env = z
   .object({
-    MCP_DOWNSTREAM: z.enum(["mock", "time"]).default("mock"),
+    MCP_DOWNSTREAM: z.enum(["mock", "time", "filesystem"]).default("mock"),
     MCP_DOWNSTREAM_TIMEOUT_MS: z.coerce.number().int().min(1000).max(60000).default(10000),
     PORT: z.coerce.number().int().min(1).max(65535).default(3001),
     DASHBOARD_ORIGIN: z.url({ protocol: /^https?$/ }).default("http://localhost:3000"),
@@ -69,7 +69,7 @@ export const host = bindHost(
   process.env.NODE_ENV === "production",
   key,
   approvalKey,
-  downstreamId === "time" || !!env.SUPABASE_SERVICE_ROLE_KEY || telegram !== null,
+  downstreamId !== "mock" || !!env.SUPABASE_SERVICE_ROLE_KEY || telegram !== null,
   origin,
 );
 const url = env.SUPABASE_URL || env.NEXT_PUBLIC_SUPABASE_URL;

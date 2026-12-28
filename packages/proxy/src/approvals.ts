@@ -21,6 +21,9 @@ export const decide = (id: string, value: z.infer<typeof choice>, source: Source
 
 const duration = 90_000;
 export async function ask(input: Invocation, signal: AbortSignal): Promise<Outcome> {
+  signal.throwIfAborted();
+  if (input.tool_name.startsWith("filesystem__") && waiting.size >= 5)
+    throw new Error("Limite richieste in attesa");
   const id = randomUUID();
   const deadline = Date.now() + duration;
   const row: Row = { ...input, id, status: "pending", created_at: new Date().toISOString() };
@@ -42,6 +45,7 @@ export async function ask(input: Invocation, signal: AbortSignal): Promise<Outco
     };
     async function finish(result: Outcome, source: Source) {
       if (!waiting.has(id)) return false;
+      if (row.tool_name.startsWith("filesystem__") && source === "Telegram") return false;
       cleanup(); // Claim the decision before the first await.
       const late = Date.now() >= deadline && result.decision !== "timeout";
       if (late) result = { decision: "timeout" };
