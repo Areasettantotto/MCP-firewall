@@ -7,3 +7,4 @@
 !packages/*/src/*.ts
 
 !packages/proxy/src/adapters/*.ts
+!packages/proxy/src/adapters/*.js

@@ -604,3 +604,16 @@ details[open] .caret {
     font-size: 11px;
   }
 }
+
+.file-review {
+  display: grid;
+  gap: 8px;
+  padding: 16px;
+  background: #0c0d14;
+  border-radius: 9px;
+  font-size: 14px;
+}
+.file-review code {
+  color: #d5c6ff;
+  overflow-wrap: anywhere;
+}

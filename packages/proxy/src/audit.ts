@@ -89,9 +89,10 @@ export async function getDailySummaryStats(sinceIso: string) {
   return { total, counts, topTools, averageLatencyMs: total ? Math.round(sum / total) : 0 };
 }
 
-// This preview only routes calls to the two bundled mock tools. Never copy
+// Only retain known public tool names. Never copy
 // arbitrary client input into history, external notifications or summaries.
 export function displayTool(name: string) {
+  if (name === "filesystem__list_directory" || name === "filesystem__read_text_file") return name;
   if (name === "time__get_current_time" || name === "time__convert_time") return name;
   return name === "verifica_stato_ordine" || name === "cancella_ordine" ? name : "altro";
 }
@@ -112,7 +113,8 @@ function auditError(event: Event & { rejected?: boolean }) {
 }
 
 export function audit(event: Event & { rejected?: boolean }) {
-  const ordineId = event.tool_name.startsWith("time__") ? undefined : demoOrder(event.arguments_json);
+  const ordineId = event.tool_name === "verifica_stato_ordine" || event.tool_name === "cancella_ordine"
+    ? demoOrder(event.arguments_json) : undefined;
   const row = {
     id: randomUUID(),
     created_at: new Date().toISOString(),
