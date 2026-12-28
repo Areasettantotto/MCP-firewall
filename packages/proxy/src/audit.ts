@@ -92,6 +92,7 @@ export async function getDailySummaryStats(sinceIso: string) {
 // This preview only routes calls to the two bundled mock tools. Never copy
 // arbitrary client input into history, external notifications or summaries.
 export function displayTool(name: string) {
+  if (name === "time__get_current_time" || name === "time__convert_time") return name;
   return name === "verifica_stato_ordine" || name === "cancella_ordine" ? name : "altro";
 }
 
@@ -111,7 +112,7 @@ function auditError(event: Event & { rejected?: boolean }) {
 }
 
 export function audit(event: Event & { rejected?: boolean }) {
-  const ordineId = demoOrder(event.arguments_json);
+  const ordineId = event.tool_name.startsWith("time__") ? undefined : demoOrder(event.arguments_json);
   const row = {
     id: randomUUID(),
     created_at: new Date().toISOString(),

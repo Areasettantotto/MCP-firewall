@@ -5,3 +5,5 @@
 !packages/*/package.json
 !packages/*/tsconfig.json
 !packages/*/src/*.ts
+
+!packages/proxy/src/adapters/*.ts

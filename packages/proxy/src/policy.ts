@@ -96,6 +96,9 @@ function select(rules: Rule[], name: string) {
   const selected = rules
     .filter((p) => p.enabled && matches(p.tool_pattern, name))
     .sort(compareRules)[0];
+  // Wildcards must never grant access to external tools, including after approval.
+  if (name.startsWith("time__") && selected && selected.tool_pattern !== name)
+    return { action: "block" as const, max_calls_per_min: selected.max_calls_per_min };
   // Snapshot mutable local rows before waiting for a human decision.
   return selected ? { ...selected } : { action: "block" as const, max_calls_per_min: 30 };
 }
