@@ -61,7 +61,7 @@ export function sendApprovalRequest(approval: Invocation & { id: string }) {
   const tool = displayTool(approval.tool_name);
   const order = demoOrder(approval.arguments_json);
   // Keep unrecognized requests on the dashboard for review.
-  if (tool === "altro" || !order) return;
+  if ((tool !== "verifica_stato_ordine" && tool !== "cancella_ordine") || !order) return;
   const delivery = (async () => {
     const hidden = Object.keys(approval.arguments_json).some((key) => key !== "ordineId");
     const text =

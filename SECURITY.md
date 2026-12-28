@@ -10,7 +10,7 @@ Include the affected revision, a minimal reproduction with synthetic data, expec
 
 ## Trust boundaries
 
-- The proxy checks routed tool calls. Direct access to a downstream system bypasses its policies. Discovery is forwarded. Only the bundled mock is supported.
+- The proxy checks routed tool calls. Direct access to a downstream system bypasses its policies. The mock catalog is checked at startup. MCP Time exposes two locally defined tools, requires separate client and approval credentials, and accepts only exact policy grants. Time approvals use the dashboard. The Python process runs under the proxy user with a cleared environment. It still has that user's filesystem and network permissions. Protect the virtual environment and use a dedicated low-privilege account. Only install trusted dependencies.
 - The unauthenticated demo trusts local processes. Keep it on loopback without integrations and avoid port forwarding. Use a trusted machine and synthetic data only. Production, Telegram and Supabase each require two distinct keys.
 - A client key grants access to the MCP session endpoints. The approval key permits proxy administration, including decisions. In Supabase mode, policy administration and dashboard reads require a separate authenticated operator with the `firewall_admin` app metadata flag under RLS.
 - The dashboard and its scripts can access the approval key stored in the tab. Use trusted devices and origins. Clear session storage when finished. Protect the bot token and the configured private Telegram account. Anyone controlling that account can decide requests sent there.

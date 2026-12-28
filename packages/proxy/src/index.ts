@@ -8,7 +8,7 @@ import {
 } from "@modelcontextprotocol/sdk/types.js";
 import { approvalKey, db, host, key, origin, port, telegram } from "./config.js";
 import { startTelegram } from "./telegram.js";
-import { connect, downstream } from "./downstream.js";
+import { downstream } from "./downstream.js";
 import { localRules, ruleInput } from "./policy.js";
 import { choice, decide, expireStale, pending } from "./approvals.js";
 import { invoke } from "./invoke.js";
@@ -23,7 +23,10 @@ function makeServer() {
 
 const app = express();
 app.disable("x-powered-by");
-app.get("/health", (_req, res) => res.json({ ok: true }));
+app.get("/health", (_req, res) => {
+  const ok = downstream.health().status === "ready";
+  res.status(ok ? 200 : 503).json({ ok });
+});
 app.use((req, res, next) => {
   if (!key && !["localhost", "127.0.0.1", "[::1]"].includes(req.hostname)) return res.sendStatus(403);
   if (req.headers.origin) {
@@ -102,7 +105,7 @@ if (!db) {
   });
 }
 
-await connect();
+await downstream.connect();
 if (db) {
   void expireStale();
   setInterval(expireStale, 30000).unref();

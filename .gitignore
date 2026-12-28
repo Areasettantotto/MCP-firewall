@@ -10,3 +10,5 @@ dist/
 supabase/.temp/
 supabase/.branches/
 *.bundle
+
+.venv-time/

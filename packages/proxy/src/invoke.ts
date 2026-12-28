@@ -1,4 +1,4 @@
-import { CallToolResultSchema, McpError, type CallToolRequest } from "@modelcontextprotocol/sdk/types.js";
+import { McpError, type CallToolRequest } from "@modelcontextprotocol/sdk/types.js";
 import { downstream } from "./downstream.js";
 import { policyFor, take, unchangedApproval } from "./policy.js";
 import { ask } from "./approvals.js";
@@ -11,6 +11,7 @@ export async function invoke(params: CallToolRequest["params"], signal: AbortSig
   let error: string | null = null;
   let rejected = false;
   try {
+    downstream.validate?.(params);
     const policy = await policyFor(params.name);
     if (!take(params.name, policy.max_calls_per_min))
       throw new McpError(-32001, "Limite per minuto superato");
@@ -40,9 +41,7 @@ export async function invoke(params: CallToolRequest["params"], signal: AbortSig
       decision = "ask";
     }
     signal.throwIfAborted();
-    const result = CallToolResultSchema.parse(
-      await downstream.callTool(params, CallToolResultSchema, { signal }),
-    );
+    const result = await downstream.callTool(params, signal);
     if (result.isError)
       error = result.content.find((c) => c.type === "text")?.text || "Errore del tool";
     return result;
