@@ -1,3 +1,4 @@
+import { hasCustomSnapshot } from "./adapters/publication.js";
 import { randomUUID } from "node:crypto";
 import { z } from "zod";
 import { db } from "./config.js";
@@ -98,7 +99,8 @@ function select(rules: Rule[], name: string) {
     .sort(compareRules)[0];
   // Wildcards must never grant access to external tools, including after approval.
   const external = name.startsWith("time__") || name.startsWith("filesystem__");
-  const requiresAsk = name === "filesystem__read_text_file";
+  const requiresAsk = name === "filesystem__read_text_file" ||
+    (name === "filesystem__list_directory" && hasCustomSnapshot());
   if (selected && ((external && selected.tool_pattern !== name) ||
       (requiresAsk && selected.action === "allow")))
     return { action: "block" as const, max_calls_per_min: selected.max_calls_per_min };

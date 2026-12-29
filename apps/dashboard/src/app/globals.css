@@ -617,3 +617,29 @@ details[open] .caret {
   color: #d5c6ff;
   overflow-wrap: anywhere;
 }
+
+.publication {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 16px;
+  padding: 18px 22px;
+  margin-bottom: 26px;
+  background: linear-gradient(110deg, #201d35, var(--panel) 70%);
+}
+.publication > div {
+  min-width: 0;
+  display: grid;
+  gap: 4px;
+  overflow-wrap: anywhere;
+}
+.publication-label {
+  color: var(--green);
+  font-size: 13px;
+  font-weight: 600;
+}
+.publication code {
+  color: #d5c6ff;
+  font-size: 13px;
+}

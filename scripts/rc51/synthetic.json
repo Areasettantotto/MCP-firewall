@@ -1,0 +1,8 @@
+{
+  "schema": 1,
+  "collection": "lab-orders",
+  "documents": [
+    { "file_id": "guida.md", "text": "# Prova\nOrdine sintetico 42.\n" },
+    { "file_id": "vuoto.txt", "text": "" }
+  ]
+}

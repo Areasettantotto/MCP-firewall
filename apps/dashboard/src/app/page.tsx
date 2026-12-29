@@ -3,11 +3,13 @@
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import { ArrowRight, Check, Clock3, Copy, ShieldCheck, Terminal, X } from "lucide-react";
+import { reviewFor } from "@/lib/publication";
 import { useData } from "@/components/Nav";
 import Timeline, { Badge } from "@/components/Timeline";
 import { api, message, type RequestRow } from "@/lib/supabase";
 
 function Empty() {
+  const { runtime } = useData();
   const [copied, setCopied] = useState(false);
   return (
     <div className="panel empty">
@@ -18,7 +20,7 @@ function Empty() {
       </div>
       <h2>Coda libera</h2>
       <p>Le chiamate che richiedono il tuo consenso appariranno qui.</p>
-      <button
+      {runtime?.adapter === "mock" && <button
         className="command"
         title="Copia il comando di prova"
         onClick={async () => {
@@ -34,22 +36,14 @@ function Empty() {
         <Terminal size={16} />
         <code>npm run demo</code>
         {copied ? <Check className="success" size={15} /> : <Copy size={15} />}
-      </button>
+      </button>}
     </div>
   );
 }
 
-function filesystemReview(item: RequestRow) {
-  const read = item.tool_name === "filesystem__read_text_file";
-  const data = item.arguments_json;
-  if (!data || typeof data !== "object" || Array.isArray(data)) return null;
-  const { collection, revision, file_id, bytes } = data as Record<string, unknown>;
-  if (collection !== "demo-v1" || typeof revision !== "string" ||
-      !/^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/.test(revision)) return null;
-  if (read && (typeof file_id !== "string" || !/^[a-z0-9][a-z0-9_-]{0,47}[.](txt|md)$/.test(file_id)
-      || typeof bytes !== "number" || !Number.isInteger(bytes) || bytes < 0 || bytes > 65536)) return null;
-  if (!read && item.tool_name !== "filesystem__list_directory") return null;
-  if (Object.keys(data).length !== (read ? 4 : 2)) return null;
+function filesystemReview(review: NonNullable<ReturnType<typeof reviewFor>>) {
+  const { collection, revision, file_id, bytes } = review;
+  const read = file_id !== undefined;
   return (
     <div className="file-review">
       <strong>{read ? "Lettura di un documento" : "Elenco dei documenti"}</strong>
@@ -69,7 +63,8 @@ function Card({
   decide: (decision: string, reason?: string) => void;
 }) {
   const filesystem = item.tool_name.startsWith("filesystem__");
-  const review = filesystem ? filesystemReview(item) : null;
+  const { runtime } = useData();
+  const review = filesystem ? reviewFor(item, runtime) : null;
   const [reason, setReason] = useState("");
   const [now, setNow] = useState(Date.now);
   useEffect(() => {
@@ -93,7 +88,8 @@ function Card({
         </span>
       </div>
       <progress max={90} value={seconds} aria-label="Secondi residui" />
-      {filesystem ? review ?? <p role="alert">Dati non validi. Puoi solo rifiutare la richiesta.</p> :
+      {filesystem ? (review ? filesystemReview(review) :
+        <p role="alert">Richiesta non verificabile per la revisione attiva. Approvazione disabilitata.</p>) :
         <pre>{JSON.stringify(item.arguments_json, null, 2)}</pre>}
       <div className="flex flex-wrap gap-3">
         {!filesystem && <input
@@ -122,16 +118,19 @@ function Card({
 }
 
 export default function Home() {
-  const { queue, audit, refresh } = useData();
+  const { queue, audit, refresh, runtime } = useData();
   const [error, setError] = useState("");
   const [hidden, setHidden] = useState<string[]>([]);
   useEffect(() => setHidden((ids) => ids.filter((id) => queue.some((q) => q.id === id))), [queue]);
   const visible = queue.filter((q) => !hidden.includes(q.id));
-  async function decide(id: string, decision: string, reason?: string) {
+  async function decide(item: RequestRow, decision: string, reason?: string) {
+    const id = item.id;
+    const review = reviewFor(item, runtime);
+    if (decision === "approved" && item.tool_name.startsWith("filesystem__") && !review) return;
     setError("");
     setHidden((ids) => [...ids, id]);
     try {
-      await api("approvals/" + id + "/decide", "POST", { decision, reason });
+      await api("approvals/" + encodeURIComponent(id) + "/decide", "POST", { decision, reason, review: review ?? undefined });
     } catch (e) {
       setHidden((ids) => ids.filter((x) => x !== id));
       setError(message(e));
@@ -161,7 +160,7 @@ export default function Home() {
       <div className="stack">
         {visible.length ? (
           visible.map((item) => (
-            <Card item={item} key={item.id} decide={(d, r) => decide(item.id, d, r)} />
+            <Card item={item} key={item.id} decide={(d, r) => decide(item, d, r)} />
           ))
         ) : (
           <Empty />

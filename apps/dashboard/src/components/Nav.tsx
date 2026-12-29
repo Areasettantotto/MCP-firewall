@@ -15,7 +15,7 @@ import {
 } from "lucide-react";
 import { approvalStorageKey, endpoint, incomplete, message, readData, supabase, type Data } from "@/lib/supabase";
 
-const empty: Data = { queue: [], audit: [], policies: [] };
+const empty: Data = { runtime: null, queue: [], audit: [], policies: [] };
 const Context = createContext({ ...empty, refresh: () => {} });
 export const useData = () => useContext(Context);
 const pages = [
@@ -81,7 +81,7 @@ export default function Nav({ children }: { children: React.ReactNode }) {
       setRole(
         !session ? "login" : session.user.app_metadata.firewall_admin === true ? "admin" : "denied",
       );
-      if (!session) {
+      if (session?.user.app_metadata.firewall_admin !== true) {
         setData(empty);
         setLoaded(false);
         sessionStorage.removeItem(approvalStorageKey);
@@ -108,7 +108,10 @@ export default function Nav({ children }: { children: React.ReactNode }) {
           setError("");
         }
       } catch (e) {
-        if (active) setError(message(e));
+        if (active) {
+          setData(previous => ({ ...previous, runtime: null }));
+          setError(message(e));
+        }
       } finally {
         busy = false;
         if (active && again) {
@@ -193,7 +196,26 @@ export default function Nav({ children }: { children: React.ReactNode }) {
         ) : role === "login" || role === "denied" ? (
           <Login denied={role === "denied"} />
         ) : loaded ? (
-          children
+          <>
+            {data.runtime?.publication ? (
+              <section className="publication panel" aria-label="Raccolta attiva">
+                <div>
+                  <span className="publication-label">Filesystem · Sola lettura</span>
+                  <h2>{data.runtime.publication.collection}</h2>
+                  <p>{data.runtime.publication.count === 1 ? "1 documento" : data.runtime.publication.count + " documenti"}</p>
+                </div>
+                <div>
+                  <p>Revisione attiva</p>
+                  <code>{data.runtime.publication.revision}</code>
+                  <p>{data.runtime.publication.collection === "demo-v1"
+                    ? "Lettura con approvazione" : "Elenco e lettura con approvazione"}</p>
+                </div>
+              </section>
+            ) : !data.runtime?.ready && (
+              <p className="notice" role="status">Stato del proxy non disponibile. Controlla la connessione e la chiave amministrativa.</p>
+            )}
+            {children}
+          </>
         ) : (
           !error && <p>Connessione in corso…</p>
         )}

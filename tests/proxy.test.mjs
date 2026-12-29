@@ -69,6 +69,7 @@ test("SSE → policy → stdio, decisioni e audit", { timeout: 20000 }, async (t
     ["/api/policies", "POST", "test"],
     ["/api/audit_logs", "GET", "incorrect"],
     ["/api/pending_approvals", "GET", "test"],
+    ["/api/runtime", "GET", "test"],
     ["/api/approvals/example/decide", "POST", "test"],
   ]) {
     const response = await fetch(url + path, { method, headers: { authorization: "Bearer " + token } });
@@ -81,6 +82,7 @@ test("SSE → policy → stdio, decisioni e audit", { timeout: 20000 }, async (t
       body: JSON.stringify(data),
     });
   const rows = async (path) => (await api(path)).json();
+  assert.deepEqual(await rows("runtime"), { adapter:"mock", ready:true, publication:null });
   const client = await connect(url, "test");
   t.after(() => client.close());
   const read = "verifica_stato_ordine",

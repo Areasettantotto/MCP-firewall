@@ -20,6 +20,7 @@ export interface DownstreamAdapter {
   validate?(params: CallToolRequest["params"]): void;
   prepare?(params: CallToolRequest["params"], signal: AbortSignal, action: "ask" | "allow"): PreparedCall;
   callTool(params: CallToolRequest["params"], signal: AbortSignal): Promise<CallToolResult>;
+  publication?(): { collection: string; revision: string; count: number };
   health(): AdapterHealth;
   close(): Promise<void>;
 }
