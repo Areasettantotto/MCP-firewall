@@ -12,7 +12,7 @@ const names = ["desktop-linux","default"];
 const lines = text => new Set(text.split(/\r?\n/).filter(Boolean));
 const same = (left,right) => left.size === right.size && [...left].every(id => right.has(id));
 
-function identity(cli) {
+export function identity(cli) {
   const current = cli(["context","show"]);
   check(names.includes(current), "Selezionare Docker Desktop locale");
   for (const context of names) {
@@ -144,7 +144,7 @@ function recoverOnce(cli, baseline, targets, inspect) {
     return cli(["--context",context,...args,"--builder",context]);
   },targets);
   check(removed === targets.size,"Recupero BuildKit incompleto");
-  console.log("RC5.5.1 | Record della sessione rimossi dopo il riavvio",removed);
+  console.log("BuildKit | Record verificati rimossi",removed);
 }
 
 export async function desktopCheck({ cli, validate, only, recover = false, wait = sleep }) {
@@ -163,6 +163,11 @@ export async function desktopCheck({ cli, validate, only, recover = false, wait 
     compare(baseline,state);
     return state;
   }
+  return verifyRestarts(cli,baseline,inspect,builds,wait);
+}
+
+async function verifyRestarts(cli,baseline,inspect,builds,wait,version = "RC5.5.1") {
+  const recover = !!builds;
   const delays = recover ? [2000,5000,10000,30000,30000,30000,13000] : [2000,5000,10000];
   for (let pass=1; pass <= (recover ? 2 : 1); pass++) {
     await restart(cli,baseline,wait);
@@ -177,7 +182,7 @@ export async function desktopCheck({ cli, validate, only, recover = false, wait 
     }
     if (!state.returned.size) {
       console.log(state.table);
-      console.log(recover ? "RC5.5.1 | 120 s OK" : "RC5.5 OK", "| verifiche nelle tre viste", delays.length, "| riavvii",pass,
+      console.log(recover ? version + " | 120 s OK" : "RC5.5 OK", "| verifiche nelle tre viste", delays.length, "| riavvii",pass,
         "| build",state.history[0].size,"| immagini",state.images.size,
         "| container",state.containers.size,"| volumi",state.volumes.size);
       return;
@@ -191,4 +196,26 @@ export async function desktopCheck({ cli, validate, only, recover = false, wait 
     inspect();
   }
   throw Error("Pulizia Docker non confermata");
+}
+
+// The interactive launcher keeps private host receipts across processes.
+// Restart checks reuse the stricter maintenance gates of the release suite.
+export function interactiveRecovery(cli, {daemon, builder, builds}, {
+  restartDesktop = false, only, protectedId, wait = sleep,
+} = {}) {
+  const baseline = snapshot(cli,only,builds);
+  check(baseline.id === daemon && baseline.current === builder, "Origine Docker diversa");
+  if (protectedId) check(baseline.history.every(rows => rows.get(protectedId)?.name === only),
+    "Build protetta diversa");
+  function inspect(authorized) {
+    const state = snapshot(cli,only,authorized);
+    compare(baseline,state);
+    return state;
+  }
+  if (baseline.returned.size)
+    recoverOnce(cli,baseline,baseline.returned,() => inspect(builds));
+  const clean = inspect();
+  console.log("RC5.5.3 | cronologia verificata | rimosse",baseline.returned.size,
+    "| volumi invariati",clean.volumes.size);
+  if (restartDesktop) return verifyRestarts(cli,baseline,inspect,builds,wait,"RC5.5.3");
 }

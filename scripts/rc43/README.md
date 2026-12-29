@@ -41,3 +41,23 @@ Keep the checkout name `MCP-firewall`. Use a local Docker Desktop or default Lin
 Run `node scripts/rc43/cleanup.mjs` to preview. Add `--apply` to delete eligible older filesystem images only. The tool uses completed local reports, checks the exact server entry point and user, retains the latest available successful snapshot image and skips tags, repository digests and images referenced by stopped or running containers. It does not prune caches, networks, volumes or proxy images.
 
 A process-wide budget of 120 incoming filesystem calls per minute is applied before validation, in addition to the selected per-tool policy. At most five pending reviews and two concurrent dispatches are allowed. A single-use request binds the selected document and revision before approval. A catalog change, transport failure, bad response or timeout invalidates the connection. An interrupted or invalidated call cannot silently retry or fall back. The two public tools are the only forwarded operations. Pending rows contain a public projection, audit arguments stay empty, and Telegram offers no filesystem approval buttons.
+
+### RC5.5.3 interactive recovery on macOS
+
+Both interactive modes save a private receipt per exported build in
+`~/.mcp-firewall-builds/` before clearing history. Each receipt contains the
+local engine ID, builder, full BuildKit ID and context name. Keep the directory
+private. The launcher checks for reappearing IDs on the next interactive start.
+It does not run a background service or restart Docker on its own.
+
+After stopping the launcher with Ctrl+C, use the same local Docker Desktop
+context, with no Docker or Buildx overrides. Inspect the active history with
+`node scripts/rc55/interactive.mjs --check`. Use `--recover` to reconcile
+known IDs without starting a new build. For a persistence test use
+`node scripts/rc55/interactive.mjs --restart-desktop` during a maintenance
+window. This restarts Docker Desktop for all projects once, or twice if
+records return. Stop other Docker workloads before recovery. The check compares
+three history views, image and container IDs and volume names. It retires
+the receipts only after a clean observation period of at least 120 seconds.
+Unknown project IDs, conflicting names, active builds or inventory changes
+stop recovery. Never import receipts from another user or checkout.
