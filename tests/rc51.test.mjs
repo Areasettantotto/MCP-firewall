@@ -42,11 +42,14 @@ test("RC5.1 canonical order is independent of member order and JSON escapes", as
 });
 
 test("RC5.1 handles chunked UTF-8, quotes, backslashes, CRLF and empty documents", async () => {
-  const text = 'Caffè ☕ "a" \\ \r\n';
+  const content = 'Caffè ☕ "a" \\ ';
+  const text = content + "\r\n";
   const data = Buffer.from(JSON.stringify(input([doc(text)])));
   const result = await validateCollection(Array.from(data, b => Buffer.from([b])));
   assert.equal(result.bytes, Buffer.byteLength(text));
-  assert.notEqual(result.fingerprint, (await check(input([doc(text.replace("\r",""))]))).fingerprint);
+  const lf = await check(input([doc(content + "\n")]));
+  assert.equal(result.bytes, lf.bytes + 1);
+  assert.notEqual(result.fingerprint, lf.fingerprint);
   assert.equal((await check(input())).bytes, 0);
 });
 
@@ -60,7 +63,8 @@ test("RC5.1 rejects malformed UTF-8, BOM, NUL and unpaired surrogates", async ()
 
 test("RC5.1 rejects duplicate keys even with escapes, extra fields and trailing data", async () => {
   const json = JSON.stringify(input());
-  for (const bad of [json + "{}", json + ",", json.slice(0,-1), json.replace(']',' ,]'),
+  const trailingComma = '{"schema":1,"collection":"lab-a","documents":[' + JSON.stringify(doc()) + ' ,]}';
+  for (const bad of [json + "{}", json + ",", json.slice(0,-1), trailingComma,
     json.replace('"schema"', '"sch\\u0065ma":1,"schema"'),
     json.replace('"text"', '"text":"first","te\\u0078t"'),
     json.replace('"schema"', '"__proto__":{},"schema"'),

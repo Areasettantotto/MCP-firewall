@@ -58,9 +58,12 @@ test("RC5.2 invalid bootstrap cannot downgrade to demo or inject a path", async 
     edit(changed);
     await assert.rejects(bootstrap(line(settings)+line(changed)),/Bootstrap/);
   }
+  // Ordinary JSON parsing would silently keep the second key. Bootstrap must reject the frame.
+  const duplicateKey = '{"MCP_API_KEY":"other",' + line(config).slice(1);
+  assert.deepEqual(JSON.parse(duplicateKey), config);
   for (const frame of [line(settings),line(settings)+line(manifest)+"{}\n",
     line(config)+line(manifest),line({...config,MCP_API_KEY:"admin"}),
-    line(config).replace("{",'{"MCP_API_KEY":"other",'), "a".repeat(16384),
+    duplicateKey, "a".repeat(16384),
     line(settings)+"b".repeat(32768), line({...config,unexpected:true})])
     await assert.rejects(bootstrap(frame),/Bootstrap/);
   await assert.rejects(readBootstrap(new PassThrough(),10),/Bootstrap/);
