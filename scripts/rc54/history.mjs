@@ -77,6 +77,7 @@ export function historyGuard(docker, desktop = process.platform === "darwin", wa
       initial.every(rows => !rows.has(id)), "Identità BuildKit inattesa");
     targets.set(id, name);
     refs.push([metadata["buildx.build.ref"],name]);
+    return {daemon, builder, id, name};
   }
   function receipt() {
     requireSafe(seen.size === targets.size && targets.size === 6, "Riferimenti BuildKit incompleti");

@@ -1,11 +1,12 @@
+import { openJournal } from "../scripts/rc55/interactive.mjs";
 import test from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, rmSync, writeFileSync, readdirSync, symlinkSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { historyGuard } from "../scripts/rc54/history.mjs";
-import { desktopCheck } from "../scripts/rc55/desktop.mjs";
+import { desktopCheck, interactiveRecovery } from "../scripts/rc55/desktop.mjs";
 
 const keep = "a".repeat(25);
 const temporary = "b".repeat(25);
@@ -252,5 +253,86 @@ echo '# pass 1'
     assert.equal(result.status,fail ? 1 : 0,result.stdout+result.stderr);
     assert.doesNotMatch(result.stdout + result.stderr,/private-test/);
     if (report) assert.equal(result.output[3],fail ? "" : "private-test");
+  }
+});
+
+
+
+function privateHome(t) {
+  const home=mkdtempSync(join(tmpdir(),"rc553-"));
+  t.after(()=>rmSync(home,{recursive:true,force:true}));
+  return home;
+}
+
+test("RC5.5.3 interactive receipts survive exit, partial builds and blank mirror names", t=>{
+  const home=privateHome(t);
+  const f=fixture();
+  const guard=historyGuard(f.cli,true,()=>{});
+  const journal=openJournal(f.cli,home);
+  for (const [id,name] of batch.slice(0,3)) journal.save(guard.record({"buildx.build.ref":reference(id)},name));
+  f.records=batch.slice(0,3);
+  assert.equal(guard.sweep(true),3);
+  f.deleted=[];
+  f.mirror="";
+  f.records=batch.slice(1,3);
+  openJournal(f.cli,home).recover();
+  openJournal(f.cli,home).recover();
+  assert.deepEqual(f.deleted,[batch.slice(1,3).map(([id])=>id)]);
+  assert.equal(f.restarts,0);
+  assert.equal(openJournal(f.cli,home).count(),3);
+});
+
+test("RC5.5.3 refuses unknown IDs, conflicting names, busy builds and changed daemon", t=>{
+  for (const change of [{records:batch},{mirror:"docker/8.2"},{active:true},{noOwner:true},
+    {id:"other",alias:"other"},{running:true},{records:[[temporary,"docker/8.2"]]}]) {
+    const f=fixture();
+    const [id,name]=batch[0];
+    const journal=openJournal(f.cli,privateHome(t));
+    journal.save({daemon:f.id,builder:"desktop-linux",id,name});
+    Object.assign(f,{records:[batch[0]]},change);
+    assert.throws(()=>journal.recover());
+    assert.deepEqual(f.deleted,[]);
+  }
+});
+
+test("RC5.5.3 private ledger rejects symlinks, invalid records and duplicate writes", t=>{
+  const home=privateHome(t);
+  const f=fixture();
+  const journal=openJournal(f.cli,home);
+  const record={daemon:f.id,builder:"desktop-linux",id:temporary,name:"MCP-firewall"};
+  for(const delta of [{name:"docker/8.2"},{id:"../tmp"},{builder:"default"},{daemon:"other"}])
+    assert.throws(()=>journal.save({...record,...delta}));
+  journal.save(record);
+  assert.throws(()=>journal.save(record));
+  const folder=join(home,".mcp-firewall-builds");
+  const file=join(folder,readdirSync(folder)[0]);
+  rmSync(file);
+  symlinkSync("absent",file);
+  assert.throws(()=>openJournal(f.cli,home));
+  assert.deepEqual(f.deleted,[]);
+});
+
+test("RC5.5.3 prior six and delayed subset after restart, then 120 seconds read-only", async ()=>{
+  const f=fixture();
+  f.records=batch;
+  f.mirror="";
+  f.onRestart=()=>{ if(f.restarts===1) f.records=batch.slice(-2); };
+  await interactiveRecovery(f.cli,{daemon:f.id,builder:"desktop-linux",builds:new Map(batch)},{
+    only:"docker/8.2",protectedId:keep,restartDesktop:true,wait:ms=>{f.elapsed+=ms;},
+  });
+  assert.deepEqual(f.deleted,[batch.map(([id])=>id),batch.slice(-2).map(([id])=>id)]);
+  assert.equal(f.elapsed,120000);
+  assert.equal(f.restarts,2);
+});
+
+test("RC5.5.3 protected ID and volume changes stop removal", ()=>{
+  for(const altered of [true,false]){
+    const f=fixture();
+    f.records=batch;
+    let reads=0;
+    f.onList=()=>{ if(++reads===4) f.volume="changed"; };
+    assert.throws(()=>interactiveRecovery(f.cli,{daemon:f.id,builder:"desktop-linux",builds:new Map(batch)},
+      {only:"docker/8.2",protectedId:altered ? temporary : keep}));
+    assert.deepEqual(f.deleted,[]);
   }
 });

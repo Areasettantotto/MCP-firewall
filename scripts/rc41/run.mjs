@@ -30,7 +30,7 @@ async function launch(command, scenario, batch = {}) {
   const state = join(root, custom ? ".rc52" : mode ? ".rc45" : ".rc41", revision);
   process.umask(0o077);
   let stage = "Docker Desktop";
-  let history;
+  let history, journal;
   const previous = batch.count ?? 0;
   let warnings = 0;
   let cleaned = 0;
@@ -53,7 +53,8 @@ async function launch(command, scenario, batch = {}) {
       } finally {
         // A CLI error may follow a successful export. Keep the ref for cleanup.
         const metadata = JSON.parse(readFileSync(file, "utf8"));
-        history.record(metadata, basename(args.at(-1)));
+        const record = history.record(metadata, basename(args.at(-1)));
+        journal?.save(record);
         builds++;
         const notices = metadata["buildx.build.warnings"] ?? [];
         requireSafe(Array.isArray(notices), "Avvisi BuildKit inattesi");
@@ -169,6 +170,12 @@ async function launch(command, scenario, batch = {}) {
     requireSafe(docker(["info", "--format", "{{.OSType}}"]) === "linux", "Avviare Docker con container Linux");
     if (cleanHistory) {
       stage = "cronologia BuildKit iniziale";
+      if (process.platform === "darwin" && ["--serve-firewall","--serve-collection"].includes(mode)) {
+        const { openJournal, localDesktop } = await import("../rc55/interactive.mjs");
+        localDesktop();
+        journal = openJournal(args => docker(args));
+        journal.recover();
+      }
       // Retain refs across the three phases in memory, never load a past report.
       batch.history ??= historyGuard(docker);
       history = batch.history;
@@ -263,6 +270,8 @@ async function launch(command, scenario, batch = {}) {
   } catch (err) {
     console.error(release, "STOP |", stage, "|",
       mode ? err.name : err.message.slice(0, 240));
+    if (stage === "cronologia BuildKit iniziale" && mode?.startsWith("--serve-"))
+      console.error("Controllare la cronologia con node scripts/rc55/interactive.mjs --check");
     if (/^Build (precedente da controllare|senza riferimento verificato) [a-z0-9]{25}$/.test(err.message)) console.error(err.message);
     process.exitCode = 1;
   } finally {

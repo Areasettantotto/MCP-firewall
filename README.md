@@ -143,6 +143,8 @@ Run `bash scripts/validate-rc54.sh` with Docker Desktop running. This includes o
 
 The launcher checks the local Buildx history before building, after each export and after cleanup. Keep the checkout name `MCP-firewall` and use the local `desktop-linux` or `default` context. Other projects, including `docker/8.2`, and the build cache are preserved. If an unknown project record blocks validation, inspect its full ID with `docker buildx history ls --no-trunc` before taking any action.
 
+On macOS, interactive sessions save private host receipts and reconcile returning BuildKit IDs at the next launch. See [interactive recovery](scripts/rc43/README.md#rc553-interactive-recovery-on-macos) for the optional Docker Desktop restart check and the recovery command.
+
 ### RC5.5 — Release check on macOS
 
 Reserve a maintenance window. Restarting Docker Desktop affects every local project. Start Desktop first, finish other builds and stop applications using Docker. Use the standard local contexts without Docker or Buildx overrides. Running containers, unsafe restart policies and unfinished builds in the monitored views stop the check.
