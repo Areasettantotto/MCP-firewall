@@ -21,7 +21,7 @@ const { createFilesystemAdapter } = await import("../packages/proxy/dist/adapter
 const { downstream } = await import("../packages/proxy/dist/downstream.js");
 const { invoke } = await import("../packages/proxy/dist/invoke.js");
 const { localRules } = await import("../packages/proxy/dist/policy.js");
-const { decide, pending } = await import("../packages/proxy/dist/approvals.js");
+const { choice, decide, pending } = await import("../packages/proxy/dist/approvals.js");
 const { recent } = await import("../packages/proxy/dist/audit.js");
 const list = "filesystem__list_directory", read = "filesystem__read_text_file";
 const signal = new AbortController().signal;
@@ -183,4 +183,73 @@ test("bounded dispatch and timeout", async t => {
   await Promise.all(checks);
   assert.equal(calls.length, 2);
   assert.equal(downstream.health().status, "unavailable");
+});
+
+test("custom publication blocks demo ALLOW and binds both approvals to the new snapshot", async t => {
+  const { installSnapshot, readBootstrap } = await import("../packages/proxy/dist/adapters/publication.js");
+  const { Readable } = await import("node:stream");
+  const { digest } = await import("../scripts/rc41/contract.mjs");
+  const collection = "lab-custom";
+  const text = "synthetic-only";
+  const documents = [{ file_id:"guida.md", bytes:Buffer.byteLength(text), sha256:digest(text) }];
+  const manifest = { schema:1, collection, documents };
+  const header = { MCP_API_KEY:"client", MCP_APPROVAL_KEY:"admin", MCP_FS_REVISION:revision,
+    publication:{ mode:"snapshot", collection, fingerprint:digest(JSON.stringify(manifest)) } };
+  const frame = JSON.stringify(header)+"\n"+JSON.stringify({...manifest,revision})+"\n";
+  const { snapshot } = await readBootstrap(Readable.from([Buffer.from(frame)]));
+  installSnapshot(snapshot);
+  process.env.MCP_FS_COLLECTION = collection;
+  const { calls } = await setup(t, params => params.name === "list_directory" ? "[FILE] doc-0.txt" : text);
+  await assert.rejects(invoke({name:list},signal),/bloccata/);
+  assert.equal(calls.length,0);
+  localRules[0].action = "ask";
+  for (const params of [{name:list},request()]) {
+    const before = calls.length;
+    const result = invoke(params,signal);
+    await tick();
+    const [row] = pending();
+    assert.equal(row.arguments_json.collection,collection);
+    assert.equal(row.arguments_json.revision,revision);
+    assert.doesNotMatch(JSON.stringify(row),/synthetic-only|doc-0|sha256/);
+    assert.equal(calls.length,before);
+    const { tsImport } = await import("tsx/esm/api");
+    const { reviewFor, parseRuntime } = await tsImport("../apps/dashboard/src/lib/publication.ts", import.meta.url);
+    const runtime = parseRuntime({adapter:downstream.id,ready:true,publication:downstream.publication()});
+    const review = reviewFor(row,runtime);
+    assert.deepEqual(review,{tool_name:row.tool_name,...row.arguments_json});
+    const approved = choice.parse({decision:"approved",review});
+    assert.equal(choice.safeParse({...approved,review:{...review,path:"private"}}).success,false);
+    assert.equal(await decide(row.id,{decision:"approved"}),false);
+    assert.equal(await decide(row.id,approved,"Telegram"),false);
+    for (const change of [{revision:randomUUID()},{collection:"lab-other"},
+        ...(params.name === read ? [{bytes:0},{file_id:"other.txt"}] : [])]) {
+      assert.equal(await decide(row.id,{...approved,review:{...review,...change}}),false);
+    }
+    assert.equal(pending()[0].id,row.id);
+    assert.equal(calls.length,before);
+    assert.ok(await decide(row.id,approved));
+    assert.equal(await decide(row.id,approved),false);
+    const reply = (await result).content[0].text;
+    if (params.name === read) assert.equal(reply,text);
+    else assert.deepEqual(JSON.parse(reply),[{ file_id:"guida.md",bytes:documents[0].bytes }]);
+    assert.deepEqual(recent[0].arguments_json,{});
+  }
+  assert.deepEqual(downstream.publication(), {collection,revision,count:1});
+  const revoked = assert.rejects(invoke({name:list},signal),/Policy modificata/);
+  await tick();
+  const [row] = pending();
+  localRules[0].action = "allow";
+  assert.ok(await decide(row.id,{decision:"approved",review:{tool_name:list,...row.arguments_json}}));
+  await revoked;
+  const interrupted = assert.rejects(invoke(request(),signal));
+  await tick();
+  const [stale] = pending();
+  const prepared = downstream.prepare(request(),signal,"ask");
+  await downstream.close();
+  await interrupted;
+  assert.equal(pending().length,0);
+  assert.equal(await decide(stale.id,{decision:"approved",review:{tool_name:read,...stale.arguments_json}}),false);
+  await assert.rejects(prepared.dispatch());
+  await assert.rejects(downstream.connect());
+  assert.equal(calls.length,2);
 });

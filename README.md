@@ -1,6 +1,6 @@
 # MCP Firewall
 
-**v0.1.0 · Initial public preview**
+**Public preview · Synthetic data only**
 
 MCP Firewall checks calls to the bundled order demo, MCP Time or an isolated synthetic Filesystem collection. A client can read an order immediately, while a cancellation waits for a human decision. The Italian dashboard shows pending calls, rules and recent outcomes.
 
@@ -93,7 +93,73 @@ Use explicit IANA names with the correct case. Time approvals require dashboard 
 
 ### Synthetic Filesystem pilot
 
-Run `bash scripts/validate-rc45.sh` after installing the Time server and starting Docker Desktop. See the [operator guide](scripts/rc43/README.md) for the interactive launcher. Only the four synthetic files from RC4.1 are available. Reads always require an exact ASK rule and human approval. The default Docker command still starts the mock. The Filesystem launcher overrides the entry point.
+Run `bash scripts/validate-rc45.sh` after installing the Time server and starting Docker Desktop. See the [operator guide](scripts/rc43/README.md) for the interactive launcher. The default Filesystem demo uses the four built-in documents. Reads always require an exact ASK rule and human approval. The default Docker command still starts the mock. The Filesystem launcher overrides the entry point.
+
+### RC5.1 — Check a synthetic collection offline
+
+After `npm ci`, run this from the checkout root. The shell reads the [sample](scripts/rc51/synthetic.json) and supplies its bytes on standard input.
+
+```sh
+node scripts/rc51/collection.mjs --check < scripts/rc51/synthetic.json
+```
+
+The sample returns one JSON line with the public collection ID, document count, total UTF-8 content bytes and a deterministic SHA-256 fingerprint.
+
+```json
+{"collection":"lab-orders","count":2,"bytes":29,"fingerprint":"0aa61282c731a16a7c65096504d73869635b84a44d57394d6eaee9dbeaebfbe6"}
+```
+
+Use a reviewed synthetic input outside the checkout for your own tests. The validator accepts one strict JSON object with schema 1 and 1–100 unique text documents. Limits are 8 MiB of input, 64 KiB per document and 4 MiB of decoded content in total. See the [collection contract](docs/RC5-Collections.md#rc51--offline-publication-contract) for names, encoding and fingerprint rules.
+
+The command exits with 0 for valid input, 1 for invalid input or a read failure, and 2 for incorrect usage. It does not publish documents, change policies or start Docker.
+
+### RC5.2 — Publish a reviewed synthetic snapshot
+
+Use the [interactive operator setup](scripts/rc43/README.md#interactive-pilot) with separate client and approval keys. Review the input and compare its offline fingerprint before starting the launcher. For the sample, run
+
+```sh
+node scripts/rc41/run.mjs --serve-collection \
+  --expect 0aa61282c731a16a7c65096504d73869635b84a44d57394d6eaee9dbeaebfbe6 \
+  < scripts/rc51/synthetic.json
+```
+
+A mismatch stops before Docker starts. Only the reviewed snapshot is published, with a new revision for every launch. The operator must explicitly grant ASK for both `filesystem__list_directory` and `filesystem__read_text_file`. ALLOW blocks both tools on custom collections. Stop with Ctrl+C before changing collections. Restart with `--serve-firewall` to return to the built-in demo.
+
+For a full test use `bash scripts/validate-rc52.sh` from the `MCP-firewall` checkout with the RC5.1 prerequisites. This also checks the built-in demo and uses temporary keys for the custom test. The test only auto-approves the bundled synthetic example. Each flow cleans its own images and completed Buildx records. Build cache is preserved. Use `--collection-only` for the isolated sample check alone.
+
+### RC5.3 — Review a collection in the dashboard
+
+Start the proxy and dashboard together using the same release. Enter the approval key under **Connessione**. The dashboard shows the active read-only collection, document count and revision even when the queue is empty. Check the revision before approving. For reads, verify the public alias and byte count too. The dashboard never previews document text. A stale or incomplete request cannot be approved. Reject it or wait for expiry and request a fresh review.
+
+The policy editor marks ALLOW as blocked for both custom tools. The built-in demo still permits an exact ALLOW for listing. Mock and Time retain their existing policy behavior.
+
+Run `bash scripts/validate-rc53.sh` for the full check. It includes the previous validation stages and reuses their Docker runs and cleanup.
+
+### RC5.4 — Replace a collection safely
+
+Stop the launcher with Ctrl+C and wait for cleanup before starting another publication. Review the replacement and use its own expected fingerprint. Every start creates a fresh revision. A disconnected Filesystem session loses its pending requests. Approvals from an earlier launch cannot authorize a read on the replacement.
+
+Run `bash scripts/validate-rc54.sh` with Docker Desktop running. This includes offline validation, dependency checks, the regression suite, live Time and the production build. It starts the two pinned synthetic snapshots in sequence, then returns to the built-in demo. The test stops the proxies with SIGTERM and SIGINT during pending reads and checks two simultaneous sessions. It uses temporary credentials and does not change your interactive configuration.
+
+The launcher checks the local Buildx history before building, after each export and after cleanup. Keep the checkout name `MCP-firewall` and use the local `desktop-linux` or `default` context. Other projects, including `docker/8.2`, and the build cache are preserved. If an unknown project record blocks validation, inspect its full ID with `docker buildx history ls --no-trunc` before taking any action.
+
+### RC5.5 — Release check on macOS
+
+Reserve a maintenance window. Restarting Docker Desktop affects every local project. Start Desktop first, finish other builds and stop applications using Docker. Use the standard local contexts without Docker or Buildx overrides. Running containers, unsafe restart policies and unfinished builds in the monitored views stop the check.
+
+For RC5.5.1, enable automatic recovery of the current run's history records with the following command.
+
+```sh
+bash scripts/validate-rc55.sh --restart-desktop --recover-builds --expect-only docker/8.2
+```
+
+Use `--expect-only docker/8.2` when that is the only expected build. Otherwise omit the last two arguments to preserve the entire initial history. The check compares the engine, history, image IDs, container IDs and volume names across the full RC5.4 run. A first run may pull the pinned Node base. Volume contents and build cache size are outside this comparison.
+
+The recovery mode restarts **Docker Desktop once or twice**. If the first restart reveals previously removed records, only verified completed records from this run can be removed in one batch. The check then restarts Desktop a second time without rebuilding. Success requires seven clean observations across the active view and both local builder views over at least 120 seconds after the final restart. Unexpected changes or a second recurrence stop validation. Keep the error summary and inspect the history before retrying. Never prune shared resources.
+
+The original `bash scripts/validate-rc55.sh --restart-desktop` still performs one restart and three read-only checks afterward. It stops on reappearing records.
+
+For the same functional checks without restarting Docker, run `bash scripts/validate-rc54.sh`. Record the separate restart check as pending. See the [RC5 release notes and rollback procedure](docs/RC5-Release.md).
 
 ## MCP clients
 
@@ -141,7 +207,7 @@ The final read and downstream dispatch are separate operations. Changes after th
 
 Without Supabase the dashboard reads the proxy's administrative API every 1.5 seconds and shows the latest 100 events. **Policy** manages rules and **Approvazioni** handles decisions. The **Audit log** records the policy decision, latency including human wait time, `is_error` and a standardized error description. An approved call can still fail. A failed final policy check is logged as BLOCK. Rejection is ASK with MCP error `-32004`. Expiry is TIMEOUT.
 
-New audit events retain public Time and Filesystem names without arguments, recognized mock tool names and demo order IDs (`ORD-101` or `ORD-102`) from the call. Other tool names are grouped under `altro`. Free text, extra arguments and raw error details are omitted. The dashboard still displays full pending requests. The caller can receive a rejection reason and the downstream mock receives the original arguments on dispatch. Use synthetic data only.
+New audit events retain public Time and Filesystem names without arguments, recognized mock tool names and demo order IDs (`ORD-101` or `ORD-102`) from the call. Other tool names are grouped under `altro`. Free text, extra arguments and raw error details are omitted. Pending Filesystem reviews show only public metadata and omit the operator’s refusal reason from client responses. Other adapters can show full pending arguments and return a refusal reason. The downstream mock receives the original arguments on dispatch. Use synthetic data only.
 
 Local history is volatile. Supabase audit inserts run asynchronously and may be lost on shutdown or write failure. Sessions, timers and approval callbacks remain process-local even with persistence. In Supabase, a successful decision or expiry clears the pending row's arguments and reason in the same update. Abandoned pending rows are expired without replay, including after a restart. Failed updates can leave data pending until cleanup succeeds. Existing audit records and finalized approval rows are unchanged.
 
@@ -199,9 +265,9 @@ Tests compile the services and use Node's test runner, loopback HTTP, mocked int
 
 Read [CONTRIBUTING.md](CONTRIBUTING.md) before opening a pull request. Follow [SECURITY.md](SECURITY.md) for private disclosure and deployment precautions. This preview has no production security certification.
 
-## License
+### RC5.1 validation
 
-Project code is available under the [MIT License](LICENSE). Third-party components retain their own licenses.
+Run `bash scripts/validate-rc51.sh` for the offline example and focused tests. Add `--full` for the complete RC4.5 regression checks including npm audits, live Time, production build and Docker Desktop isolation with scoped history cleanup. This requires the pinned Time server, network access, Docker Desktop with Buildx history support and the checkout name `MCP-firewall`. The full run ends with `RC5.1 VALIDATA`.
 
 ### RC3.3 release check
 
@@ -213,4 +279,8 @@ bash scripts/validate-rc33.sh
 
 This runs the full regression suite (including the five loopback tests), installs the pinned Time server into the project virtual environment, checks Python dependencies, runs two live tests and builds the application. The live checks exercise the adapter directly and through the firewall invocation path with temporary in-memory rules. They verify the Rome clock, UTC to Tokyo conversion, default denial, explicit grants, approval and audit minimization. No production service credentials are required.
 
-A successful run ends with `RC3.3 PASS`. The current suite has 54 regression tests and 2 live tests. Check that none were skipped. The script prints the location of a private temporary directory with per-stage logs. Share only the summary when reporting a failure. A passing build alone does not validate network or Time behavior.
+A successful run ends with `RC3.3 PASS`. Check that none were skipped. The script prints the location of a private temporary directory with per-stage logs. Share only the summary when reporting a failure. A passing build alone does not validate network or Time behavior.
+
+## License
+
+Project code is available under the [MIT License](LICENSE). Third-party components retain their own licenses.

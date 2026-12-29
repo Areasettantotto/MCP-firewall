@@ -1,3 +1,4 @@
+import { parseRuntime, type Runtime } from "./publication";
 import { createClient } from "@supabase/supabase-js";
 
 const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
@@ -23,7 +24,7 @@ export type Log = RequestRow & {
   is_error: boolean;
   error_message: string | null;
 };
-export type Data = { queue: RequestRow[]; audit: Log[]; policies: Rule[] };
+export type Data = { runtime: Runtime | null; queue: RequestRow[]; audit: Log[]; policies: Rule[] };
 
 export function message(e: unknown) {
   return e instanceof TypeError
@@ -43,6 +44,7 @@ export async function api(path: string, method = "GET", data?: unknown) {
     headers,
     body: JSON.stringify(data),
     cache: "no-store",
+    redirect: "error",
     signal: AbortSignal.timeout(12000),
   });
   if (result.status === 401) throw new Error("Chiave non valida. Inseriscila in Connessione.");
@@ -51,19 +53,22 @@ export async function api(path: string, method = "GET", data?: unknown) {
 }
 
 export async function readData(): Promise<Data> {
+  // An unavailable proxy must not hide RLS-protected audit or policy data.
+  const runtimeRequest = api("runtime").then(parseRuntime).catch(() => null);
   if (!supabase) {
-    const [queue, audit, policies] = await Promise.all(
-      ["pending_approvals", "audit_logs", "policies"].map((p) => api(p)),
-    );
-    return { queue, audit, policies };
+    const [queue, audit, policies, runtime] = await Promise.all([
+      api("pending_approvals"), api("audit_logs"), api("policies"), runtimeRequest,
+    ]);
+    return { queue, audit, policies, runtime };
   }
-  const [queue, audit, policies] = await Promise.all([
+  const [queue, audit, policies, runtime] = await Promise.all([
     supabase.from("pending_approvals").select("*").eq("status", "pending").order("created_at"),
     supabase.from("audit_logs").select("*").order("created_at", { ascending: false }).limit(100),
     supabase.from("policies").select("*").order("created_at", { ascending: false }),
+    runtimeRequest,
   ]);
   if (queue.error || audit.error || policies.error) throw queue.error || audit.error || policies.error;
-  return { queue: queue.data, audit: audit.data, policies: policies.data };
+  return { runtime, queue: queue.data, audit: audit.data, policies: policies.data };
 }
 
 export async function writeRule(id?: string, patch?: Partial<Omit<Rule, "id">>) {

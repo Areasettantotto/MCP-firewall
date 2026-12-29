@@ -21,8 +21,32 @@ Include the affected revision, a minimal reproduction with synthetic data, expec
 
 The [RC4.5 launcher](scripts/rc43/README.md) is for local synthetic data only. The server sees a read-only volume. Only the host launcher handles Docker. The Filesystem proxy runs separately as UID 10001 without mounts. Its dedicated bridge permits outbound networking. Use a trusted local Docker engine with no unauthenticated TCP daemon. The Filesystem server remains offline. The adapter exposes two operations, rejects wildcard grants and treats an exact read ALLOW as BLOCK. Pending reviews contain only public metadata. No file contents or internal names belong in logs, review rows or Telegram. Never publish personal files or credentials.
 
+## Offline collection validation
+
+The [RC5.1 validator](scripts/rc51/collection.mjs) reads a bounded JSON stream from standard input. It accepts document text directly and does not resolve source paths or fetch URLs. Use synthetic data reviewed by the operator. Even a valid document can contain secrets or misleading instructions. Treat all text as untrusted. Keep collection IDs and aliases non-sensitive.
+
+The summary includes a deterministic fingerprint that can reveal when two collections match. Keep it local. It provides no proof of origin, approval or permission to publish. Validation leaves the active adapter, document set and access policies unchanged. Do not send private inputs or fingerprints in public bug reports.
+
+## Isolated publication
+
+The dashboard rejects redirects on proxy administration requests. Configure the final proxy URL directly. Malformed administrative JSON and oversized requests receive fixed error responses to avoid exposing request fragments.
+
+The dashboard reads adapter readiness from `GET /api/runtime` under the same administration controls as decisions. Only a ready Filesystem adapter returns the collection ID, revision and document count. Public health reports availability alone. Supabase queue reads still use RLS.
+
+For custom approvals, the decision body must include a strict `review` object containing `tool_name`, `collection` and `revision`, plus `file_id` and `bytes` for reads. The proxy compares these fields with the pending request before claiming it. Invalid payloads return 400. A missing custom confirmation, mismatch or expired request returns 409. Rejection remains possible without confirmation. This protects against stale displays and does not replace custody of the approval key. Legacy demo decisions remain supported.
+
+Filesystem sessions cancel pending calls on disconnect. The proxy invalidates document bindings before draining SSE on shutdown. Replacement uses a new process and revision. Only the automated lifecycle test uses the second pinned synthetic fixture.
+
+Build history cleanup uses full BuildKit references from fresh host metadata, a matching context name and completed status. The launcher checks the engine identity for local aliases. It never uses name, age or a past report alone as deletion authority. A missing reference, daemon outage or forced termination may require manual inspection. Never run a global prune for this pilot.
+
+The optional RC5.5 release check restarts Docker Desktop only on explicit operator request. It checks local engine identity and compares inventories in memory. The check cannot prevent other software from starting work concurrently. Reserve a maintenance window and investigate a changed inventory before retrying. The default restart check only observes history after restart.
+
+RC5.5.1 adds an explicit `--recover-builds` option. The trusted launcher sends six fresh BuildKit references and their expected names through a private pipe after the lifecycle checks. The verifier binds them to the initial local engine and issuing builder, excludes pre-existing IDs, and requires a completed record with the exact local name on that builder. A blank name or matching repository URL in another view can only corroborate the ID. An unrelated record, a changed inventory or a conflicting observation stops recovery. A single targeted removal may trigger one additional restart. The final observation window is read-only. No receipts are loaded from disk and no global prune is performed.
+
+Review every synthetic document before using `--serve-collection`. The process checks the expected fingerprint before Docker access. A disposable writer publishes generated filenames into a new volume. The launcher verifies byte lengths, digests and mount flags and the proxy verifies its separate metadata frame before MCP traffic is connected. The isolated server can see the entire collection. Every holder of the client key can request a review. Listing and reading both require exact ASK rules on custom collections. No ALLOW rule from the demo grants access. Stop the launcher before replacing a snapshot. A forced termination or Docker outage can leave a volume behind. Check the printed run label before any recovery.
+
 ## Limitations
 
 Approval revalidation cannot make a database read and tool dispatch atomic. A change after the final read may be missed. Human consent is separate from execution success. Retries can repeat side effects. Rate limits and pending requests are process-local.
 
-The audit is best effort. New entries omit raw errors and free-form parameters. Telegram receives recognized mock tool names, demo order IDs, approval identifiers, outcomes and aggregate statistics. Pending requests still contain full arguments in the dashboard and, if enabled, Supabase. Successful finalization clears the arguments and reason from the pending row. Old records, backups and previously sent messages are outside this cleanup. The caller may receive a refusal reason. Restrict access, define retention and avoid real secrets in tools. See the [README](README.md) for configuration, default denial and approval semantics.
+The audit is best effort. New entries omit raw errors and free-form parameters. Telegram receives recognized mock tool names, demo order IDs, approval identifiers, outcomes and aggregate statistics. Mock and Time requests may contain full pending arguments in the dashboard and, if enabled, Supabase. Filesystem requests use the limited projection described above. Successful finalization clears the arguments and reason from the pending row. Old records, backups and previously sent messages are outside this cleanup. Mock and Time callers may receive a refusal reason. Restrict access, define retention and avoid real secrets in tools. See the [README](README.md) for configuration, default denial and approval semantics.

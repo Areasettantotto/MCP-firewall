@@ -30,7 +30,9 @@ export default function Timeline({ logs }: { logs: Log[] }) {
               {new Date(log.created_at).toLocaleString("it-IT")} · {log.id}
             </p>
             {log.error_message && <p className="failure">{log.error_message}</p>}
-            <pre>{JSON.stringify(log.arguments_json, null, 2)}</pre>
+            {log.tool_name.startsWith("filesystem__") ? (
+              <p>Gli argomenti Filesystem sono esclusi dall’audit.</p>
+            ) : <pre>{JSON.stringify(log.arguments_json, null, 2)}</pre>}
           </div>
         </details>
       ))}

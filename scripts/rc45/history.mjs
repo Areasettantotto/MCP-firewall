@@ -1,7 +1,7 @@
 // BuildKit writes the ref on the host. Never accept a builder, name or ID from MCP.
-export function removeCompleted(docker, targets) {
+export function removeCompleted(docker, targets, readRows) {
   const history = (...args) => docker(["buildx", "history", ...args]);
-  const list = () => history("ls", "--no-trunc").split("\n").map(line => line.trim().split(/\s+/));
+  const list = readRows ?? (() => history("ls", "--no-trunc").split("\n").map(line => line.trim().split(/\s+/)));
   const rows = list();
   const ids = [];
   for (const [id, name] of targets) {

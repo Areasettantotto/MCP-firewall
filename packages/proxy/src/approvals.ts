@@ -4,10 +4,24 @@ import { db } from "./config.js";
 import type { Invocation } from "./audit.js";
 import { sendApprovalRequest, updateApprovalMessage } from "./telegram.js";
 
+const context = z.strictObject({
+  collection: z.union([z.literal("demo-v1"), z.string().regex(/^lab-[a-z0-9][a-z0-9-]{0,26}$/)]),
+  revision: z.uuid(),
+});
+const review = z.discriminatedUnion("tool_name", [
+  context.extend({ tool_name: z.literal("filesystem__list_directory") }),
+  context.extend({
+    tool_name: z.literal("filesystem__read_text_file"),
+    file_id: z.string().regex(/^[a-z0-9][a-z0-9_-]{0,47}[.](txt|md)$/),
+    bytes: z.number().int().min(0).max(65536),
+  }),
+]);
+
 export const choice = z
   .object({
     decision: z.enum(["approved", "rejected"]),
     reason: z.string().trim().max(500).optional(),
+    review: review.optional(),
   })
   .strict();
 type Outcome = { decision: "approved" | "rejected" | "timeout"; reason?: string };
@@ -16,8 +30,22 @@ export type Source = "Dashboard" | "Telegram" | "Proxy";
 type Entry = { row: Row; finish: (value: Outcome, source: Source) => Promise<boolean> };
 const waiting = new Map<string, Entry>();
 export const pending = () => Array.from(waiting.values(), (e) => e.row);
-export const decide = (id: string, value: z.infer<typeof choice>, source: Source = "Dashboard") =>
-  waiting.get(id)?.finish(value, source) ?? Promise.resolve(false);
+export async function decide(id: string, value: z.infer<typeof choice>, source: Source = "Dashboard") {
+  const entry = waiting.get(id);
+  if (!entry) return false;
+  const { row } = entry;
+  const filesystem = row.tool_name.startsWith("filesystem__");
+  if (value.review) {
+    if (!filesystem || value.review.tool_name !== row.tool_name) return false;
+    const { tool_name, ...seen } = value.review;
+    if (Object.keys(seen).length !== Object.keys(row.arguments_json).length ||
+        !Object.entries(seen).every(([key, field]) => row.arguments_json[key] === field)) return false;
+  } else if (filesystem && row.arguments_json.collection !== "demo-v1" && value.decision === "approved") {
+    return false;
+  }
+  // Never persist or forward the confirmation context or a Filesystem refusal reason.
+  return entry.finish(filesystem ? { decision: value.decision } : value, source);
+}
 
 const duration = 90_000;
 export async function ask(input: Invocation, signal: AbortSignal): Promise<Outcome> {
@@ -27,6 +55,10 @@ export async function ask(input: Invocation, signal: AbortSignal): Promise<Outco
   const id = randomUUID();
   const deadline = Date.now() + duration;
   const row: Row = { ...input, id, status: "pending", created_at: new Date().toISOString() };
+  if (input.tool_name.startsWith("filesystem__")) {
+    row.arguments_json = Object.freeze({ ...input.arguments_json });
+    Object.freeze(row);
+  }
   // Register before publishing so an immediate decision cannot race the insert.
   const inserted = db
     ? Promise.resolve(db.from("pending_approvals").insert(row).throwOnError())

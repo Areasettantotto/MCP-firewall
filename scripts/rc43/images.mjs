@@ -4,7 +4,7 @@ const fullId = /^sha256:[a-f0-9]{64}$/;
 
 // Only the host launcher owns this registry. Never take IDs from a child or an old report.
 export function temporaryImages(docker, revision) {
-  requireSafe(/^rc4[145]-[a-f0-9-]{36}$/.test(revision), "Revisione non valida");
+  requireSafe(/^rc(?:4[145]|52)-[a-f0-9-]{36}$/.test(revision), "Revisione non valida");
   const run = "mcp.firewall.run=" + revision;
   const pending = new Map();
   const removed = [];

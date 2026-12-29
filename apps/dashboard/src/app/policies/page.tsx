@@ -2,17 +2,17 @@
 
 import { useRef, useState } from "react";
 import { Pencil, Plus, Trash2, X } from "lucide-react";
+import { requiresAsk } from "@/lib/publication";
 import { useData } from "@/components/Nav";
 import { Badge } from "@/components/Timeline";
 import { message, writeRule, type Rule } from "@/lib/supabase";
 
 const initial: Rule = { id: "", tool_pattern: "", action: "ask", max_calls_per_min: 30, enabled: true };
 export default function Policies() {
-  const { policies, refresh } = useData();
+  const { policies, refresh, runtime } = useData();
   const modal = useRef<HTMLDialogElement>(null);
   const [rule, setRule] = useState(initial);
-  const readTool = "filesystem__read_text_file";
-  const read = rule.tool_pattern.trim() === readTool;
+  const restricted = requiresAsk(rule.tool_pattern.trim(), runtime);
   const [error, setError] = useState("");
   const [saving, setSaving] = useState(false);
   function open(row: Rule) {
@@ -60,8 +60,8 @@ export default function Policies() {
         {policies.map((row) => (
           <div className="rule" key={row.id}>
             <code>{row.tool_pattern}</code>
-            {row.tool_pattern === readTool && row.action === "allow" ?
-              <span title="La lettura richiede ASK"><Badge value="block" /></span> :
+            {requiresAsk(row.tool_pattern, runtime) && row.action === "allow" ?
+              <span title="ALLOW salvato, ma questo tool richiede ASK"><Badge value="block" /></span> :
               <Badge value={row.action} />}
             <span>{row.max_calls_per_min} / min</span>
             <button
@@ -101,7 +101,7 @@ export default function Policies() {
         Il nome esatto ha precedenza sui pattern con *. A parità di specificità prevale la regola più
         recente. Senza regole attive applicabili, la chiamata viene bloccata. Limite predefinito di 30 chiamate al minuto.
         Time e Filesystem richiedono regole esatte. Per leggere un documento serve ASK.
-        Una regola ALLOW sulla lettura viene trattata come BLOCK.
+        Una regola ALLOW sulla lettura viene trattata come BLOCK. Per le raccolte lab- anche l’elenco richiede ASK.
       </p>
       <dialog ref={modal} aria-label="Regola" onClose={() => setError("")}>
         <form
@@ -109,7 +109,7 @@ export default function Policies() {
           onSubmit={(event) => {
             event.preventDefault();
             const { id, tool_pattern, action, enabled, max_calls_per_min } = rule;
-            if (read && action === "allow") return;
+            if (restricted && action === "allow") return;
             void save(id || undefined, {
               tool_pattern: tool_pattern.trim(),
               action,
@@ -145,7 +145,7 @@ export default function Policies() {
               value={rule.action}
               onChange={(e) => setRule({ ...rule, action: e.target.value as Rule["action"] })}
             >
-              <option value="allow" disabled={read}>ALLOW · Consenti</option>
+              <option value="allow" disabled={restricted}>ALLOW · Consenti</option>
               <option value="ask">ASK · Chiedi conferma</option>
               <option value="block">BLOCK · Blocca</option>
             </select>
@@ -169,9 +169,9 @@ export default function Policies() {
             />
             Regola attiva
           </label>
-          {read && <p className="hint">Per ogni lettura scegli ASK o BLOCK. ALLOW blocca la chiamata.</p>}
+          {restricted && <p className="hint">Per questa operazione scegli ASK o BLOCK. ALLOW blocca la chiamata.</p>}
           {error && <p role="alert">{error}</p>}
-          <button className="primary" disabled={saving || !rule.tool_pattern.trim() || (read && rule.action === "allow")}>
+          <button className="primary" disabled={saving || !rule.tool_pattern.trim() || (restricted && rule.action === "allow")}>
             Salva regola
           </button>
         </form>

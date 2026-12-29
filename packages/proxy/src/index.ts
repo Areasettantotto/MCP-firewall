@@ -1,4 +1,4 @@
-import express from "express";
+import express, { type ErrorRequestHandler } from "express";
 import { randomUUID, timingSafeEqual } from "node:crypto";
 import { Server } from "@modelcontextprotocol/sdk/server/index.js";
 import { SSEServerTransport } from "@modelcontextprotocol/sdk/server/sse.js";
@@ -14,10 +14,11 @@ import { choice, decide, expireStale, pending } from "./approvals.js";
 import { invoke } from "./invoke.js";
 import { recent } from "./audit.js";
 
-function makeServer() {
-  const server = new Server({ name: "MCP-firewall", version: "0.1.0" }, { capabilities: { tools: {} } });
+function makeServer(session: AbortSignal) {
+  const server = new Server({ name: "MCP-firewall", version: "0.5.0-rc.5" }, { capabilities: { tools: {} } });
   server.setRequestHandler(ListToolsRequestSchema, ({ params }) => downstream.listTools(params));
-  server.setRequestHandler(CallToolRequestSchema, ({ params }, { signal }) => invoke(params, signal));
+  server.setRequestHandler(CallToolRequestSchema, ({ params }, { signal }) =>
+    invoke(params, downstream.id === "filesystem" ? AbortSignal.any([signal, session]) : signal));
   return server;
 }
 
@@ -50,10 +51,12 @@ app.use((req, res, next) => {
 const sessions = new Map<string, SSEServerTransport>();
 app.get("/sse", async (_req, res) => {
   const transport = new SSEServerTransport("/messages", res);
-  const server = makeServer();
+  const session = new AbortController();
+  const server = makeServer(session.signal);
   sessions.set(transport.sessionId, transport);
   const heartbeat = setInterval(() => res.write(": ping\n\n"), 15000);
   res.on("close", () => {
+    session.abort();
     clearInterval(heartbeat);
     sessions.delete(transport.sessionId);
   });
@@ -65,13 +68,25 @@ app.post("/messages", async (req, res) => {
   await session.handlePostMessage(req, res);
 });
 
-app.use("/api", express.json({ limit: "16kb" }));
+// Do not forward JSON parser diagnostics (which can include request fragments)
+// to the dashboard or Express's default error logger.
+const invalidBody: ErrorRequestHandler = (error, _req, res, _next) => {
+  const status = error?.status === 413 ? 413 : error?.status === 415 ? 415 : 400;
+  res.status(status).type("text").send("Corpo della richiesta non valido");
+};
+app.use("/api", express.json({ limit: "16kb" }), invalidBody);
 app.post("/api/approvals/:id/decide", async (req, res) => {
   const parsed = choice.safeParse(req.body);
   if (!parsed.success) return res.status(400).send("Decisione non valida");
   if (!(await decide(req.params.id, parsed.data)))
     return res.status(409).send("Richiesta scaduta o non disponibile");
   res.sendStatus(204);
+});
+
+// This view never returns Supabase rows. Queue access still goes through RLS.
+app.get("/api/runtime", (_req, res) => {
+  const ready = downstream.health().status === "ready";
+  res.json({ adapter: downstream.id, ready, publication: ready ? downstream.publication?.() ?? null : null });
 });
 
 // Local dashboard only. When configured, Supabase enforces access through RLS.
@@ -124,6 +139,8 @@ for (const signal of ["SIGINT", "SIGTERM"])
   process.once(signal, async () => {
     stopTelegram?.();
     http.close();
+    // Invalidate all document bindings before draining SSE connections.
+    if (downstream.id === "filesystem") await downstream.close();
     await Promise.all([...sessions.values()].map((s) => s.close()));
-    await downstream.close();
+    if (downstream.id !== "filesystem") await downstream.close();
   });

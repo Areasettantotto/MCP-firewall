@@ -28,6 +28,7 @@ jobs:
       - run: npm run build
       - run: python3 -m venv .venv-time
       - run: .venv-time/bin/python -m pip install -r requirements-time.txt
+      - run: .venv-time/bin/python -I -m pip check
       - run: node --test tests/time-live.mjs
 
   filesystem-isolation:
@@ -43,4 +44,4 @@ jobs:
           package-manager-cache: false
       - run: npm ci
       - run: npm --prefix scripts/rc41 audit
-      - run: node scripts/rc41/run.mjs --verify-firewall
+      - run: node scripts/rc41/run.mjs --verify-lifecycle
