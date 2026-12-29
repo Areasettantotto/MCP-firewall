@@ -17,6 +17,14 @@ Include the affected revision, a minimal reproduction with synthetic data, expec
 - Keep secrets out of source control, browser environment variables, images and logs. Rotate exposed credentials at their issuer, replace local copies and restart affected services. Never distribute a Supabase service role key to clients.
 - Restrict network access and terminate TLS before exposing authenticated HTTP. Set the exact browser origin. Use a single proxy instance and review broad wildcard rules.
 
+## Local agent bridge
+
+Use only a trusted local proxy on `127.0.0.1:3001`. The bridge requires the authenticated proxy's `X-MCP-Firewall-Auth: client` response on both SSE and POST. This distinguishes the keyless demo and older builds. A process occupying the port can impersonate the proxy and receive the client key. Protect the host and verify the listener before starting the bridge. The client name does not prove agent identity.
+
+The bridge reads one private client key from `MCP_AGENT_KEY_FILE`. The file and its immediate parent must belong to the current user with no group or other access. Use modes 600 and 700 respectively. Symlinks and multiply linked files are rejected. Never pass the project environment, approval key, bot token or database secrets to an agent. Same-user shell access can still expose credentials. The firewall covers only calls sent through the proxy. The agent's shell, network, other servers and direct file access are outside its scope. Approved output can reach a model.
+
+The mock bridge accepts only the pinned SSE and session paths. Redirects, catalog changes and unsolicited server requests end the connection. Discovery and input validation precede dispatch. The proxy retains authority over policies, limits, review, execution and audit. Closing an SSE session cancels its pending requests on all adapters. A disconnect cannot undo a dispatched operation. Inspect the audit log before deciding how to handle an uncertain result. The bridge never reconnects or replays calls automatically.
+
 ## Filesystem pilot
 
 The [RC4.5 launcher](scripts/rc43/README.md) is for local synthetic data only. The server sees a read-only volume. Only the host launcher handles Docker. The Filesystem proxy runs separately as UID 10001 without mounts. Its dedicated bridge permits outbound networking. Use a trusted local Docker engine with no unauthenticated TCP daemon. The Filesystem server remains offline. The adapter exposes two operations, rejects wildcard grants and treats an exact read ALLOW as BLOCK. Pending reviews contain only public metadata. No file contents or internal names belong in logs, review rows or Telegram. Never publish personal files or credentials.

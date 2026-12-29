@@ -10,6 +10,12 @@ Use Node.js 22.11 or later and npm. From the repository root, install the locked
 - Run `npm test`, `npm run build` and `git diff --check`. The service and dashboard builds include type checking. There is no separate lint script.
 - Update the README and environment example for changes to configuration, behavior or migration steps. Include the lockfile when dependencies change. Keep generated output and secrets out of commits.
 
+## Agent bridge changes
+
+Run `npm run build:services` followed by `node --test tests/agent-bridge.test.mjs tests/agent-loopback.test.mjs`. Both files also run under `npm test`. The first uses a real SDK stdio client, SDK SSE framing, the proxy invocation path and a synthetic mock with an in-memory HTTP double. The second uses real loopback HTTP on ephemeral ports with disposable keys and test-only port mapping. Neither requires a Codex account, a user configuration file or Docker.
+
+Keep public contracts free of startup side effects. Keep URL selection, credentials and approval controls out of model arguments. Test both authenticated requests, keyless refusal, catalog drift, rejection, malformed frames, redaction, simultaneous sessions and disconnect before approval. Compare direct SSE and stdio outcomes. Keep bridge sources out of the proxy image and run `npm run build:proxy` for its service build. See the [RC6 plan](docs/RC6-Codex.md) for the later live checks.
+
 ## Collection validator changes
 
 Run `bash scripts/validate-rc51.sh` after installing the locked dependencies. Keep this check offline and independent of Docker, Python services and credentials. Use only reviewed synthetic fixtures. Cover escaped duplicate keys, byte boundaries, invalid Unicode, output privacy and deterministic fingerprints. Review any change to the expected fingerprint against the [wire format](docs/RC5-Collections.md#rc51--offline-publication-contract) before updating the test vector. Keep private inputs and generated reports outside the commit.

@@ -18,7 +18,7 @@ function makeServer(session: AbortSignal) {
   const server = new Server({ name: "MCP-firewall", version: "0.5.0-rc.5" }, { capabilities: { tools: {} } });
   server.setRequestHandler(ListToolsRequestSchema, ({ params }) => downstream.listTools(params));
   server.setRequestHandler(CallToolRequestSchema, ({ params }, { signal }) =>
-    invoke(params, downstream.id === "filesystem" ? AbortSignal.any([signal, session]) : signal));
+    invoke(params, AbortSignal.any([signal, session])));
   return server;
 }
 
@@ -44,6 +44,9 @@ app.use((req, res, next) => {
     if (expected.length !== actual.length || !timingSafeEqual(expected, actual))
       return res.set("WWW-Authenticate", "Bearer").sendStatus(401);
   }
+  // Let the bridge distinguish an authenticated session from the keyless demo.
+  if (key && (req.path === "/sse" || req.path === "/messages"))
+    res.set("X-MCP-Firewall-Auth", "client");
   res.set("Cache-Control", "no-store");
   next();
 });
