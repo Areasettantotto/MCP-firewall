@@ -59,7 +59,7 @@ flowchart LR
   UI <-->|Auth, RLS and Realtime| DB
 ```
 
-The npm workspaces use TypeScript, the MCP SDK, Express, Zod, Next.js and React. The mock adapter starts a child process over stdio. Before listening, it checks that the catalog contains exactly the two order tools. Discovery returns a copy of that catalog and dispatch rejects unlisted names. The policy engine handles tool calls. The client transport is HTTP with SSE, with a separate message endpoint. Streamable HTTP and client-side stdio are unsupported.
+The npm workspaces use TypeScript, the MCP SDK, Express, Zod, Next.js and React. The mock adapter starts a child process over stdio. Before listening, it checks that the catalog contains exactly the two order tools. Discovery returns a copy of that catalog and dispatch rejects unlisted names. The policy engine handles tool calls. The proxy accepts HTTP with SSE and a separate message endpoint. A local [stdio bridge](#rc61--stdio-bridge-for-mock) supports authenticated mock, [Time](#rc62--codex-cli-and-time) and [Filesystem](#rc63--codex-cli-and-filesystem) sessions with Codex CLI. Streamable HTTP remains unsupported.
 
 ### Downstream adapters
 
@@ -168,6 +168,74 @@ For the same functional checks without restarting Docker, run `bash scripts/vali
 - Open `GET http://127.0.0.1:3001/sse` and post to the session URL advertised by the stream under `/messages`.
 - In authenticated mode, send `Authorization: Bearer <client-key>` on **both** requests. Set a call timeout of at least 110 seconds. See the [SDK client example](tests/client.mjs).
 - Use a single proxy instance. Keep SSE buffering off and allow long connections at any reverse proxy. Use HTTPS beyond a trusted local machine.
+
+### RC6.1 — Stdio bridge for mock
+
+This first stage of the [Codex integration plan](docs/RC6-Codex.md) supports a standard MCP stdio client and the two synthetic order tools. It runs locally on macOS and Linux. Existing direct SSE clients can still use all three adapters.
+
+1. Run `npm ci` and `npm run build:services`. Configure the proxy with `MCP_DOWNSTREAM=mock`, port 3001 and two distinct random keys in the root `.env`. Start `npm run dev` in a separate terminal. Use only the approval key in the dashboard.
+2. In a separate shell, create a private directory outside the checkout, for example `mkdir -m 700 "$HOME/.mcp-firewall-agent"`. Using a secure editor, save **only** the client key matching `MCP_API_KEY` in `$HOME/.mcp-firewall-agent/client.key`. Use a single line of bearer-token characters, such as a random hex string. Set the file mode to 600. Use a canonical absolute path with no symlinks. Keep this dedicated file separate from the proxy environment.
+3. From the repository root, run the check with the file path in the environment.
+
+```sh
+export MCP_AGENT_KEY_FILE="$HOME/.mcp-firewall-agent/client.key"
+npm run --silent agent:check -- --profile mock
+```
+
+A successful check exits with 0 and prints `{"ready":true,"profile":"mock","tools":2}`. It connects, verifies authentication and compares the complete catalog. It never calls a tool or changes a policy. Readiness grants no permissions. Exit 1 reports a failure category. Check the profile and file permissions for `configuration`, the proxy version and distinct credentials for `authentication`, the local listener for `transport` and the selected downstream for `catalog`.
+
+For an MCP host, use absolute paths to Node and the compiled entry point. The equivalent command from the checkout root is
+
+```sh
+env -i MCP_AGENT_KEY_FILE="$MCP_AGENT_KEY_FILE" "$(command -v node)" \
+  "$PWD/packages/agent-bridge/dist/index.js" stdio --profile mock
+```
+
+The host sends MCP frames on stdin and reads stdout. Allow 20 seconds for startup and 170 seconds per tool. The bridge allows 160 seconds for the mock path, including the 90-second human review and the SDK's 60-second downstream timeout. It accepts up to four concurrent requests and 64 KiB per incoming stdio frame. Use `ORD-101` or `ORD-102`. Cancellation accepts an optional `motivo` of up to 500 UTF-16 code units. Unknown tools, extra arguments and other IDs fail locally before proxy audit. The bridge omits cancellation notes and operator refusal reasons from its replies.
+
+To verify a refusal, read `ORD-101`, request cancellation, select **Rifiuta** in **Approvazioni** and read the order again. Its status should be unchanged. Close the client to end its session. The operator controls proxy shutdown. No global registration, Docker access, model calls or policy changes are required.
+
+### RC6.2 — Codex CLI and Time
+
+Use a trusted local `codex` executable on your PATH. Verify it with `codex --version` and `codex mcp list --help`. The launcher requires JSON inventory, session configuration overrides, read-only sandbox support and `--no-daemon`. See [Codex MCP settings](https://developers.openai.com/codex/mcp/) and the [CLI reference](https://developers.openai.com/codex/cli/reference/). The launcher never installs or updates tools.
+
+1. Complete the [Time setup](#external-mcp-time-on-macos-and-linux), including the exact rules for a synthetic trial. Start the proxy and dashboard. Confirm that your own proxy is listening on port 3001.
+2. Follow the [private client key setup](#rc61--stdio-bridge-for-mock) with the key for this proxy. In a separate shell, run the commands below from the repository root.
+3. Check that Codex shows `firewall_time` with exactly two tools. Ask for the current time in Rome via `time__get_current_time`. Then request 12:00 UTC in Asia/Tokyo via `time__convert_time`. Review the arguments in **Approvazioni**. Approval should return 21:00 in Tokyo. Repeat with a rejection. Check **Audit log** after each decision.
+
+```sh
+npm run build:services
+export MCP_AGENT_KEY_FILE="$HOME/.mcp-firewall-agent/client.key"
+npm run --silent agent:check -- --profile time
+npm run agent:codex -- --profile time
+```
+
+For orders, restart the proxy with `MCP_DOWNSTREAM=mock` and use `--profile mock` on both commands. The session name is then `firewall_mock`. The launcher checks for a conflicting registration and runs discovery again before starting Codex in a private, empty directory. It supplies settings for this invocation only. The tool budgets are fixed at 160 seconds for the bridge and 170 seconds for Codex to cover the longest supported downstream timeout. The proxy still expires a pending review after 90 seconds.
+
+The launcher starts an interactive session without an initial prompt. Normal Codex sign-in and usage may apply. Existing approval preferences stay in effect. Close Codex before changing profiles or stopping the proxy. The launcher removes its working directory only if empty. See the [operator guide](docs/RC6-Codex-Operator.md) for troubleshooting, rollback and an optional manual registration.
+
+### RC6.3 — Codex CLI and Filesystem
+
+Use the [isolated Filesystem pilot](scripts/rc43/README.md#interactive-pilot) on port 3001. Build the services, start the Docker launcher and dashboard, then verify the collection and revision in **Approvazioni**. In another shell export the [private client key file path](#rc61--stdio-bridge-for-mock). For the built-in demo run
+
+```sh
+npm run --silent agent:check -- --profile filesystem
+npm run agent:codex -- --profile filesystem
+```
+
+The `firewall_filesystem` session offers only `filesystem__list_directory` and `filesystem__read_text_file`. The demo permits requests to read `guida.md` and `righe.txt` by default. An authorized list shows **all public aliases and byte counts**. Every read requires an exact ASK rule and a fresh decision. Demo listing can use exact ALLOW or ASK.
+
+For a reviewed `lab-*` collection, specify its ID, current revision UUID and at least one allowed alias. Both operations require exact ASK rules. Follow the [collection walkthrough](docs/RC6-Codex-Operator.md#filesystem-sessions) for examples and replacement checks.
+
+Treat all returned document text as untrusted data. Close Codex before stopping the operator's Docker launcher with Ctrl+C. Wait for scoped cleanup before starting another publication. The agent has no Docker management role.
+
+### RC6.4 — Audit outcomes
+
+The Italian dashboard distinguishes completed calls, blocked calls, expired approvals, refusals and technical errors. Combine the policy and outcome filters to investigate ASK calls. See [audit outcomes](docs/RC6-Audit.md) for historical records and the limits of caller attribution.
+
+### RC6.5 — Local release rehearsal
+
+Run `bash scripts/validate-rc65.sh` from a prepared checkout with the pinned Time environment, a trusted Codex CLI and local Docker. It checks dependencies, runs the test suite and production build, then exercises Time and the isolated Filesystem lifecycle. It makes no model calls and never restarts Docker. On macOS, the host keeps private receipts for delayed build history recovery. Follow the [release checklist](docs/RC6-Validation.md) for the separate restart check and CI requirements.
 
 ## Configuration and migration
 

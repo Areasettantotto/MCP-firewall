@@ -2,44 +2,16 @@ import { fileURLToPath } from "node:url";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
 import { CallToolResultSchema, ListToolsResultSchema, McpError, ToolListChangedNotificationSchema,
-  type CallToolRequest, type Tool } from "@modelcontextprotocol/sdk/types.js";
-import { z } from "zod";
+  type CallToolRequest } from "@modelcontextprotocol/sdk/types.js";
+import { catalog, matchTime, tools } from "./time-contract.js";
 import type { AdapterHealth, DownstreamAdapter } from "./types.js";
 
-const zone = z.string().max(80).regex(/^[A-Za-z][A-Za-z0-9_+-]*(\/[A-Za-z0-9_+-]+)*$/)
-  .refine((value) => {
-    try { new Intl.DateTimeFormat("en", { timeZone: value }); return true; }
-    catch { return false; }
-  });
-const clock = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/);
-const instant = z.object({
-  timezone: zone, datetime: z.iso.datetime({ offset: true }),
-  day_of_week: z.enum(["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"]),
-  is_dst: z.boolean(),
-});
-const tools = [
-  {
-    name: "time__get_current_time", remote: "get_current_time",
-    description: "Get the current time in an IANA time zone.",
-    input: z.strictObject({ timezone: zone }), output: instant,
-  },
-  {
-    name: "time__convert_time", remote: "convert_time",
-    description: "Convert HH:MM between two IANA time zones.",
-    input: z.strictObject({ source_timezone: zone, target_timezone: zone, time: clock }),
-    output: z.object({ source: instant, target: instant }),
-  },
-];
-const catalog: Tool[] = tools.map(({ name, description, input }) => ({
-  name, description, inputSchema: z.toJSONSchema(input, { target: "draft-7" }) as Tool["inputSchema"],
-}));
-
 function resolve(params: CallToolRequest["params"]) {
-  const tool = tools.find((entry) => entry.name === params.name);
-  if (!tool) throw new McpError(-32002, "Chiamata bloccata dal catalogo");
-  const parsed = tool.input.safeParse(params.arguments);
-  if (!parsed.success) throw new McpError(-32602, "Parametri Time non validi");
-  return { tool, args: parsed.data };
+  const match = matchTime(params.name, params.arguments);
+  if (match) return match;
+  if (!tools.some(entry => entry.name === params.name))
+    throw new McpError(-32002, "Chiamata bloccata dal catalogo");
+  throw new McpError(-32602, "Parametri Time non validi");
 }
 
 function timeTransport() {

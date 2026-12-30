@@ -336,3 +336,46 @@ test("RC5.5.3 protected ID and volume changes stop removal", ()=>{
     assert.deepEqual(f.deleted,[]);
   }
 });
+
+test("RC6.5 two Codex runs retain twelve full refs across a restart and clear verified receipts", async t => {
+  const home = privateHome(t);
+  const f = fixture();
+  const second = batch.map(([id,name]) => ["h" + id.slice(1), name]);
+  for (const run of [batch, second]) {
+    const guard = historyGuard(f.cli,true,()=>{});
+    const journal = openJournal(f.cli, home);
+    journal.recover();
+    const before = journal.count();
+    for (const [id,name] of run) {
+      journal.save(guard.record({"buildx.build.ref":reference(id)},name));
+      f.records = [[id,name]];
+      guard.sweep();
+    }
+    assert.equal(guard.sweep(true),6);
+    assert.equal(journal.count(),before + 6);
+  }
+  assert.equal(f.restarts,0);
+  f.deleted=[];
+  const both = [...batch,...second];
+  f.onRestart=()=>{ if (f.restarts===1) f.records=both; };
+  const journal = openJournal(f.cli,home);
+  assert.equal(journal.count(),12);
+  await journal.recover(true, ms=>{ f.elapsed+=ms; });
+  assert.equal(f.restarts,2);
+  assert.equal(f.elapsed,120000);
+  assert.equal(f.deleted.length,1);
+  assert.deepEqual(new Set(f.deleted[0]),new Set(both.map(([id])=>id)));
+  assert.equal(journal.count(),0);
+  assert.equal(openJournal(f.cli,home).count(),0);
+});
+
+test("RC6.5 failed restart verification retains receipts for later inspection", async t => {
+  const home = privateHome(t), f=fixture();
+  const [id,name]=batch[0];
+  const journal=openJournal(f.cli,home);
+  journal.save({daemon:f.id,builder:"desktop-linux",id,name});
+  f.onRestart=()=>{ f.volume="changed"; };
+  await assert.rejects(journal.recover(true,()=>{}), /volumi/);
+  assert.equal(openJournal(f.cli,home).count(),1);
+  assert.deepEqual(f.deleted,[]);
+});

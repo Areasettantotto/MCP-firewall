@@ -3,6 +3,7 @@
   "license": "MIT",
   "private": true,
   "type": "module",
+  "exports": { "./contract": "./dist/contract.js" },
   "scripts": { "build": "tsc", "dev": "tsx src/index.ts", "start": "node dist/index.js" },
   "dependencies": {
     "@modelcontextprotocol/sdk": "1.32.3",

@@ -17,6 +17,32 @@ Include the affected revision, a minimal reproduction with synthetic data, expec
 - Keep secrets out of source control, browser environment variables, images and logs. Rotate exposed credentials at their issuer, replace local copies and restart affected services. Never distribute a Supabase service role key to clients.
 - Restrict network access and terminate TLS before exposing authenticated HTTP. Set the exact browser origin. Use a single proxy instance and review broad wildcard rules.
 
+## Local agent bridge
+
+Use only a trusted local proxy on `127.0.0.1:3001`. The bridge requires the authenticated proxy's `X-MCP-Firewall-Auth: client` response on both SSE and POST. This distinguishes the keyless demo and older builds. A process occupying the port can impersonate the proxy and receive the client key. Protect the host and verify the listener before starting the bridge. The client name does not prove agent identity.
+
+The bridge reads one private client key from `MCP_AGENT_KEY_FILE`. The file and its immediate parent must belong to the current user with no group or other access. Use modes 600 and 700 respectively. Symlinks and multiply linked files are rejected. Never pass the project environment, approval key, bot token or database secrets to an agent. Same-user shell access can still expose credentials. The firewall covers only calls sent through the proxy. The agent's shell, network, other servers and direct file access are outside its scope. Approved output can reach a model.
+
+All bridge profiles accept only the pinned SSE and session paths. Redirects, catalog changes and unsolicited server requests end the connection. Discovery and input validation precede dispatch. The proxy retains authority over policies, limits, review, execution and audit. Closing an SSE session cancels its pending requests on all adapters. A disconnect cannot undo a dispatched operation. Inspect the audit log before deciding how to handle an uncertain result. The bridge never reconnects or replays calls automatically.
+
+### Codex validation on Docker Desktop
+
+The macOS host launcher records each Codex lifecycle build in the existing private journal under `~/.mcp-firewall-builds`. A full run adds six receipts. Protect that directory like the operator account. Each receipt binds a full BuildKit ID and expected local name to the engine and builder. Short IDs, a history difference or a matching project name alone cannot authorize recovery. A mirror may display the Git origin or a blank name. Recovery requires the exact local name and completed state on the issuing builder.
+
+The next Codex or interactive launch checks for returning records. A separate [maintenance check](docs/RC6-Validation.md) can restart Docker Desktop and clear verified receipts. A restart affects all local projects. Never use global prune to reconcile a history mismatch.
+
+### Codex sessions
+
+Only use a trusted installation, PATH and Codex home. The launcher resolves a local executable outside the checkout, checks the selected server name against the CLI inventory and starts an independent read-only session in a private directory. It passes a limited environment for account location, locale, terminal and executable search plus the path to the dedicated client key. It never forwards the project's service credentials or Node preload options. Keep the key file outside any workspace the agent can edit.
+
+The launcher does not isolate other registrations, plugins, hooks or instructions in the trusted Codex configuration. Review them before use. The CLI may store normal session history. Only use synthetic requests. The launcher supplies no initial prompt, changes no global registration and never grants or approves a tool. Time arguments, output zones and structured fields are validated independently in the bridge. Only the operator can grant Time access through the proxy's exact rules.
+
+### Filesystem bridge
+
+The bridge sends its expected publication in the `X-MCP-Firewall-Snapshot` header on authenticated SSE startup. The proxy acknowledges a match with a fixed value. Mismatches fail before session creation. The bridge refuses older proxies without that acknowledgment. The default matches only the built-in demo. A lab match requires both the collection and a fresh revision UUID. The proxy serves one immutable publication for its lifetime. Replacing it closes the connection and requires a new session.
+
+Alias selection restricts reads through this bridge. Other authenticated clients remain subject to the proxy's own controls. An authorized listing includes every alias and byte count. Keep identifiers synthetic. The bridge validates the listing and returns only a single text block for approved reads. It rejects malformed Unicode, embedded NULs, mixed content and text over 64 KiB. Filesystem SSE frames allow up to 388 KiB for JSON escaping. Incoming stdio frames remain capped at 64 KiB. Text is untrusted and may contain instructions. Neither the bridge nor the Codex session launcher receives Docker control or a dashboard credential from this integration.
+
 ## Filesystem pilot
 
 The [RC4.5 launcher](scripts/rc43/README.md) is for local synthetic data only. The server sees a read-only volume. Only the host launcher handles Docker. The Filesystem proxy runs separately as UID 10001 without mounts. Its dedicated bridge permits outbound networking. Use a trusted local Docker engine with no unauthenticated TCP daemon. The Filesystem server remains offline. The adapter exposes two operations, rejects wildcard grants and treats an exact read ALLOW as BLOCK. Pending reviews contain only public metadata. No file contents or internal names belong in logs, review rows or Telegram. Never publish personal files or credentials.

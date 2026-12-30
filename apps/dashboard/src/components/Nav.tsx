@@ -36,7 +36,7 @@ function Login({ denied }: { denied: boolean }) {
           email: String(form.get("email")),
           password: String(form.get("password")),
         });
-        setError(error?.message ?? "");
+        setError(error ? "Accesso non riuscito. Verifica le credenziali e riprova." : "");
       }}
     >
       <h2>Accesso amministratore</h2>

@@ -8,6 +8,7 @@ import {
 } from "@modelcontextprotocol/sdk/types.js";
 import { approvalKey, db, host, key, origin, port, telegram } from "./config.js";
 import { startTelegram } from "./telegram.js";
+import { matchesSnapshot, snapshotHeader } from "./adapters/filesystem-public.js";
 import { downstream } from "./downstream.js";
 import { localRules, ruleInput } from "./policy.js";
 import { choice, decide, expireStale, pending } from "./approvals.js";
@@ -18,7 +19,7 @@ function makeServer(session: AbortSignal) {
   const server = new Server({ name: "MCP-firewall", version: "0.5.0-rc.5" }, { capabilities: { tools: {} } });
   server.setRequestHandler(ListToolsRequestSchema, ({ params }) => downstream.listTools(params));
   server.setRequestHandler(CallToolRequestSchema, ({ params }, { signal }) =>
-    invoke(params, downstream.id === "filesystem" ? AbortSignal.any([signal, session]) : signal));
+    invoke(params, AbortSignal.any([signal, session])));
   return server;
 }
 
@@ -44,12 +45,22 @@ app.use((req, res, next) => {
     if (expected.length !== actual.length || !timingSafeEqual(expected, actual))
       return res.set("WWW-Authenticate", "Bearer").sendStatus(401);
   }
+  // Let the bridge distinguish an authenticated session from the keyless demo.
+  if (key && (req.path === "/sse" || req.path === "/messages"))
+    res.set("X-MCP-Firewall-Auth", "client");
   res.set("Cache-Control", "no-store");
   next();
 });
 
 const sessions = new Map<string, SSEServerTransport>();
-app.get("/sse", async (_req, res) => {
+app.get("/sse", async (req, res) => {
+  // Opt-in constraint on this immutable session. No publication metadata in the reply.
+  const expected = req.get(snapshotHeader);
+  if (expected !== undefined) {
+    if (!key || downstream.health().status !== "ready" ||
+        !matchesSnapshot(expected, downstream.publication?.())) return res.sendStatus(409);
+    res.set(snapshotHeader, "matched");
+  }
   const transport = new SSEServerTransport("/messages", res);
   const session = new AbortController();
   const server = makeServer(session.signal);

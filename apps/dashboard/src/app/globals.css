@@ -369,7 +369,12 @@ summary,
   padding: 17px 22px;
   grid-template-columns: 78px 1fr 90px 65px 100px 16px;
 }
+.withheld {
+  color: #ffce82;
+  font-size: 13px;
+}
 summary {
+  grid-template-columns: 78px 1fr 90px 100px 100px 16px;
   cursor: pointer;
   list-style: none;
 }
@@ -483,6 +488,9 @@ details[open] .caret {
   justify-content: space-between;
   gap: 8px;
 }
+.filters select {
+  width: auto;
+}
 .filters button {
   font-size: 12px;
   padding: 7px 10px;
@@ -529,7 +537,7 @@ details[open] .caret {
   }
   summary {
     gap: 12px;
-    grid-template-columns: 68px 1fr 74px 50px 85px 16px;
+    grid-template-columns: 68px 1fr 74px 96px 85px 16px;
   }
 }
 @media (max-width: 650px) {
@@ -580,6 +588,10 @@ details[open] .caret {
   summary code {
     grid-area: 1 / 1 / 2 / -1;
     font-size: 14px;
+  }
+  summary {
+    grid-template-columns: auto auto 1fr auto;
+    gap: 8px;
   }
   summary code {
     grid-column: 1/4;
