@@ -39,16 +39,17 @@ test("private key file only, outside checkout with no symlinks or extra lines", 
   }
 });
 
-test("check requires explicit mock, ignores env credentials and prints only a summary", t => {
+test("check requires an explicit profile, ignores env credentials and prints only a summary", t => {
   const env = setup(t);
   const run = (...args) => spawnSync(process.execPath, [...fixture, "check", ...args],
     { env, encoding: "utf8", timeout: 8000 });
-  for (const args of [[], ["--profile", "time"], ["--profile", "mock", "--url", "private-fixture"]]) {
+  for (const args of [[], ["--profile", "filesystem"], ["--profile", "mock", "--url", "private-fixture"]]) {
     const result = run(...args);
     assert.equal(result.status, 1);
     assert.equal(JSON.parse(result.stdout).failure, "configuration");
     assert.doesNotMatch(result.stdout + result.stderr, /private-fixture|synthetic-client/);
   }
+  assert.equal(JSON.parse(run("--profile", "time").stdout).failure, "catalog");
   const ok = run("--profile", "mock");
   assert.equal(ok.status, 0, ok.stderr + ok.stdout);
   assert.deepEqual(JSON.parse(ok.stdout), { ready: true, profile: "mock", tools: 2 });

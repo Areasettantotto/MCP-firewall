@@ -4,11 +4,12 @@ import {
   CallToolRequestSchema, CallToolResultSchema, ListToolsRequestSchema, ListToolsResultSchema,
 } from "@modelcontextprotocol/sdk/types.js";
 import { readKey } from "./credential.js";
-import { catalog, failure, parseCall, project, validateCatalog } from "./mock.js";
+import { failure } from "./mock.js";
+import { isProfile, select } from "./profiles.js";
 import { AgentStdio } from "./stdio.js";
 import { FirewallTransport } from "./transport.js";
 
-const identity = { name: "mcp-firewall-bridge", version: "0.6.0-rc.6.1" };
+const identity = { name: "mcp-firewall-bridge", version: "0.6.0-rc.6.2" };
 const [mode, flag, profile, ...extra] = process.argv.slice(2);
 const check = mode === "check";
 const client = new Client(identity);
@@ -16,16 +17,17 @@ const server = new Server(identity, { capabilities: { tools: {} } });
 let transport: FirewallTransport | undefined;
 let category = "configuration";
 
-async function discover(signal?: AbortSignal) {
-  // Avoid compiling any server-provided output schema in the SDK's tool cache.
-  const result = await client.request({ method: "tools/list" }, ListToolsResultSchema,
-    { signal, timeout: 20_000 });
-  validateCatalog(result);
-}
-
 async function start() {
-  if ((!check && mode !== "stdio") || flag !== "--profile" || profile !== "mock" || extra.length)
+  if ((!check && mode !== "stdio") || flag !== "--profile" || !isProfile(profile) || extra.length)
     throw Error();
+  const { catalog, prepare, validate } = select(profile);
+  async function discover(signal?: AbortSignal) {
+    // Do not compile server-provided output schemas in the SDK's cache.
+    const result = await client.request({ method: "tools/list" }, ListToolsResultSchema,
+      { signal, timeout: 20_000 });
+    validate(result);
+  }
+
   transport = new FirewallTransport(readKey(process.env.MCP_AGENT_KEY_FILE));
   category = "transport";
   const timer = setTimeout(() => void transport?.close(), 20_000);
@@ -64,14 +66,15 @@ async function start() {
     return catalog;
   });
   server.setRequestHandler(CallToolRequestSchema, async ({ params }, { signal }) => {
-    const call = parseCall(params);
-    if (!call.success)
+    const call = prepare(params);
+    if (!call)
       return { isError: true, content: [{ type: "text", text: "Invalid tool or arguments." }] };
     try {
-      // The mock adapter uses the SDK's 60 s timeout. Include the 90 s ASK window.
+      // Allow 90 s for ASK, up to 60 s downstream and 10 s for transport.
       const budget = AbortSignal.any([signal, AbortSignal.timeout(160_000)]);
       await verify(budget);
-      return project(call.data, await client.request({ method: "tools/call", params: call.data }, CallToolResultSchema,
+      return call.project(await client.request({ method: "tools/call", params: call.params },
+        CallToolResultSchema,
         { signal: budget, timeout: 160_000 }));
     } catch (error) {
       return failure(error);
@@ -85,7 +88,7 @@ try {
 } catch {
   await transport?.close();
   if (transport?.failure === "authentication") category = "authentication";
-  if (check) console.log(JSON.stringify({ ready: false, profile: profile === "mock" ? profile : null,
+  if (check) console.log(JSON.stringify({ ready: false, profile: isProfile(profile) ? profile : null,
     tools: 0, failure: category }));
   else console.error("Bridge unavailable (" + category + ").");
   process.exitCode = 1;

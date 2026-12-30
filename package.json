@@ -6,6 +6,7 @@
   "workspaces": ["packages/*", "apps/*"],
   "engines": { "node": ">=22.11" },
   "scripts": {
+    "agent:codex": "node packages/agent-bridge/dist/codex.js",
     "agent:check": "node packages/agent-bridge/dist/index.js check",
     "build:services": "npm run build:proxy && npm run build -w packages/agent-bridge",
     "build:proxy": "npm run build -w packages/mock-server && npm run build -w packages/proxy",

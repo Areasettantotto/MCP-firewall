@@ -1,74 +1,8 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { once } from "node:events";
-import { createServer } from "node:net";
-import { spawn, spawnSync } from "node:child_process";
-import { randomUUID } from "node:crypto";
-import { mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
-import { setTimeout as sleep } from "node:timers/promises";
-import { Client } from "@modelcontextprotocol/sdk/client/index.js";
-import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
+import { readFileSync, writeFileSync } from "node:fs";
+import { start, until } from "./fixtures/agent-loopback.mjs";
 import { call, connect } from "./client.mjs";
-
-async function until(fn) {
-  for (let i = 0; i < 100; i++) {
-    const value = await fn();
-    if (value) return value;
-    await sleep(30);
-  }
-  assert.fail("Timed out waiting for proxy");
-}
-
-async function start(t, authenticated) {
-  const listener = createServer().listen(0, "127.0.0.1");
-  await once(listener, "listening");
-  const port = String(listener.address().port);
-  await new Promise(resolve => listener.close(resolve));
-  const url = "http://127.0.0.1:" + port;
-  const key = randomUUID(), admin = randomUUID();
-  const proxy = spawn(process.execPath, ["packages/proxy/dist/index.js"], {
-    env: { NODE_ENV: "test", PORT: port,
-      ...(authenticated ? { MCP_API_KEY: key, MCP_APPROVAL_KEY: admin } : {}) },
-    stdio: ["ignore", "ignore", "pipe"],
-  });
-  const dir = realpathSync(mkdtempSync(join(tmpdir(), "firewall-loopback-")));
-  t.after(() => {
-    proxy.kill();
-    rmSync(dir, { recursive: true, force: true });
-  });
-  let ready = false;
-  proxy.stderr.on("data", chunk => { if (chunk.toString().includes("Proxy MCP pronto")) ready = true; });
-  await until(() => ready);
-  const env = { TEST_PORT: port, MCP_AGENT_KEY_FILE: join(dir, "client") };
-  writeFileSync(env.MCP_AGENT_KEY_FILE, key, { mode: 0o600 });
-  const args = ["--import", "./tests/fixtures/agent-port.mjs", "packages/agent-bridge/dist/index.js"];
-  const check = () => {
-    const run = spawnSync(process.execPath, [...args, "check", "--profile", "mock"],
-      { env, encoding: "utf8", timeout: 6000 });
-    assert.ifError(run.error);
-    assert.equal(run.stderr, "");
-    return JSON.parse(run.stdout);
-  };
-  const agent = async () => {
-    const client = new Client({ name: "test", version: "1" });
-    t.after(() => client.close());
-    await client.connect(new StdioClientTransport({
-      command: process.execPath, args: [...args, "stdio", "--profile", "mock"], env,
-    }), { timeout: 5000 });
-    return client;
-  };
-  const api = async (path, data) => {
-    const response = await fetch(url + "/api/" + path, {
-      method: data ? "POST" : "GET",
-      headers: { authorization: "Bearer " + admin, "content-type": "application/json" },
-      body: JSON.stringify(data),
-    });
-    return data ? response.status : response.json();
-  };
-  return { api, agent, check, url, key, admin, env };
-}
 
 test("keyless mock remains available directly but refuses bridge readiness", { timeout: 15000 }, async t => {
   const { url, check } = await start(t, false);
@@ -123,4 +57,42 @@ test("authenticated bridge and direct SSE share policies, state and audit. EOF r
     const events = await api("audit_logs");
     assert.equal(events.filter(row => row.tool_name === cancel && !row.is_error).length, 1);
     assert.doesNotMatch(JSON.stringify(events), /private-fixture/);
+  });
+
+test("Time refuses before dispatch, revokes cancellation and EOF, dispatches one approved request",
+  { timeout: 30000 }, async t => {
+    const { api, agent, check, log } = await start(t, true, "time", true);
+    const convert = "time__convert_time";
+    const args = { source_timezone: "UTC", target_timezone: "Asia/Tokyo", time: "12:00" };
+    const calls = () => readFileSync(log, "utf8");
+    const queue = () => api("pending_approvals");
+    const decide = (row, decision) => api("approvals/" + row.id + "/decide", { decision });
+    assert.deepEqual(check(), { ready: true, profile: "time", tools: 2 });
+    const first = await agent(), second = await agent();
+    assert.equal((await call(first, convert, args)).content[0].text, "Blocked by policy.");
+    assert.equal(await api("policies", { tool_pattern: convert, action: "ask", enabled: true,
+      max_calls_per_min: 30 }), 201);
+    const controller = new AbortController();
+    const cancelled = assert.rejects(first.callTool({ name: convert, arguments: args }, undefined,
+      { signal: controller.signal }));
+    const old = await until(async () => (await queue())[0]);
+    controller.abort();
+    await cancelled;
+    await until(async () => (await queue()).length === 0);
+    assert.equal(await decide(old, "approved"), 409);
+
+    const closed = assert.rejects(call(second, convert, args), /closed/i);
+    const abandoned = await until(async () => (await queue())[0]);
+    const live = call(first, convert, args);
+    const active = await until(async () => (await queue()).find(row => row.id !== abandoned.id));
+    await second.close();
+    await closed;
+    await until(async () => (await queue()).length === 1);
+    assert.equal(await decide(abandoned, "approved"), 409);
+    assert.equal(calls(), "");
+    assert.equal(await decide(active, "approved"), 204);
+    assert.equal((await live).structuredContent.target.timezone, "Asia/Tokyo");
+    assert.equal(await decide(active, "approved"), 409);
+    assert.equal(calls(), convert + "\n");
+    assert.deepEqual(await queue(), []);
   });

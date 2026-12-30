@@ -32,6 +32,7 @@ export class FirewallTransport implements Transport {
   // A fast SSE result can precede its POST response. Wait for authentication
   // on both legs before delivering that result to the SDK.
   private readonly pending = new Map<number, Promise<void>>();
+  private readonly cancelled = new Set<number>();
   private readonly headers: Record<string, string>;
   failure: "authentication" | "transport" = "transport";
 
@@ -73,12 +74,13 @@ export class FirewallTransport implements Transport {
       const message = JSONRPCMessageSchema.parse(JSON.parse(event.slice(prefix.length)));
       // Includes tools/list_changed. Invalidate this session on any unsolicited request.
       if ("method" in message || typeof message.id !== "number") throw Error();
+      if (this.cancelled.delete(message.id)) continue;
       const accepted = this.pending.get(message.id);
       if (!accepted) throw Error();
       await accepted;
       this.pending.delete(message.id);
       this.stop.signal.throwIfAborted();
-      this.onmessage?.(message);
+      if (!this.cancelled.delete(message.id)) this.onmessage?.(message);
     }
     await this.close();
   }
@@ -87,6 +89,21 @@ export class FirewallTransport implements Transport {
     if (!this.path || this.pending.size >= 12) {
       await this.close();
       throw Error();
+    }
+    if ("method" in message && message.method === "notifications/cancelled") {
+      const id = message.params?.requestId;
+      if (typeof id !== "number" || !this.pending.has(id)) return;
+      // Do not let a cancellation overtake its request on another HTTP connection.
+      await this.pending.get(id);
+      if (!this.pending.has(id)) return;
+      await this.post(this.path, message);
+      // The SDK suppresses responses to cancelled calls. Release their slots
+      // while tolerating a bounded number of late results already on the wire.
+      if (this.pending.delete(id)) {
+        this.cancelled.add(id);
+        if (this.cancelled.size > 16) this.cancelled.delete(this.cancelled.values().next().value!);
+      }
+      return;
     }
     const accepted = this.post(this.path, message);
     if ("id" in message && typeof message.id === "number") this.pending.set(message.id, accepted);
