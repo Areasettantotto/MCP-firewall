@@ -1,5 +1,5 @@
 import { ChevronRight, Clock3 } from "lucide-react";
-import type { Log } from "@/lib/supabase";
+import { outcomes, type Log } from "../lib/audit";
 
 export function Badge({ value }: { value: string }) {
   return <span className={"badge " + value}>{value}</span>;
@@ -16,8 +16,8 @@ export default function Timeline({ logs }: { logs: Log[] }) {
             </span>
             <code>{log.tool_name}</code>
             <Badge value={log.decision} />
-            <span className={log.is_error ? "failure" : "success"}>
-              {log.is_error ? "Errore" : "OK"}
+            <span className={log.outcome === "success" ? "success" : log.outcome === "failure" ? "failure" : "withheld"}>
+              {outcomes[log.outcome][0]}
             </span>
             <span className="duration">
               <Clock3 size={14} />
@@ -29,10 +29,11 @@ export default function Timeline({ logs }: { logs: Log[] }) {
             <p>
               {new Date(log.created_at).toLocaleString("it-IT")} · {log.id}
             </p>
-            {log.error_message && <p className="failure">{log.error_message}</p>}
-            {log.tool_name.startsWith("filesystem__") ? (
+            <p>{outcomes[log.outcome][1]}</p>
+            {log.order && <p>Ordine <code>{log.order}</code></p>}
+            {log.tool_name.startsWith("filesystem__") && (
               <p>Gli argomenti Filesystem sono esclusi dall’audit.</p>
-            ) : <pre>{JSON.stringify(log.arguments_json, null, 2)}</pre>}
+            )}
           </div>
         </details>
       ))}
