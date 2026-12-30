@@ -57,7 +57,7 @@ Exit Codex, stop the Docker launcher with Ctrl+C and wait for cleanup. For a rep
 | --- | --- |
 | `configuration` | Use exactly one supported profile and export the private key file path. |
 | `cli` | Check the local `codex` executable, PATH and support for `codex mcp list --json`. Keep the output private. |
-| `snapshot` | Recheck the active collection and revision. Use the same RC6.3 build for the bridge and proxy. |
+| `snapshot` | Recheck the active collection and revision. Build the bridge and proxy from the same revision. |
 | `registration` | Review existing registrations for the selected name. A disabled entry can also conflict. |
 | `check` | Run the profile check separately. Confirm the authenticated listener, file permissions and complete catalog. |
 | `startup` or `session` | Check your trusted CLI configuration, terminal, login and local CLI version. Inspect audit before retrying. |

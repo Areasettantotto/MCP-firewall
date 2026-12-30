@@ -9,7 +9,7 @@ import { isProfile, select } from "./profiles.js";
 import { AgentStdio } from "./stdio.js";
 import { FirewallTransport } from "./transport.js";
 
-const identity = { name: "mcp-firewall-bridge", version: "0.6.0-rc.6.3" };
+const identity = { name: "mcp-firewall-bridge", version: "0.6.0-rc.6.5" };
 const [mode, flag, profile, ...extra] = process.argv.slice(2);
 const check = mode === "check";
 const client = new Client(identity);

@@ -58,7 +58,7 @@ export function openJournal(cli, home = homedir()) {
       writeFileSync(path(record.id),JSON.stringify(record),{flag:"wx",mode:0o600,flush:true});
       builds.set(record.id,record.name);
     },
-    recover(restartDesktop=false) {
+    recover(restartDesktop=false, wait) {
       if (!restartDesktop) {
         if (!builds.size) return;
         // A clean launch must not require unrelated applications to stop.
@@ -69,9 +69,10 @@ export function openJournal(cli, home = homedir()) {
           args => cli(["--context",context,...args,"--builder",context]))];
         if (!views.some(view => [...historyRows(view).keys()].some(id => builds.has(id)))) return;
       }
-      const result = interactiveRecovery(cli,{daemon,builder,builds},{restartDesktop});
+      const result = interactiveRecovery(cli,{daemon,builder,builds},{restartDesktop,wait});
       if (restartDesktop) return result.then(() => {
         for (const id of builds.keys()) unlinkSync(path(id));
+        builds.clear();
         console.log("RC5.5.3 | verifica interattiva completata");
       });
     },

@@ -1,6 +1,6 @@
 # RC6 — Native MCP client integration, starting with Codex CLI
 
-Design proposal against [v0.5.0-rc.5.3](https://github.com/Areasettantotto/MCP-firewall/tree/v0.5.0-rc.5.3) (`002b604`). The [operator guide](RC6-Codex-Operator.md) covers the mock, Time and Filesystem bridge profiles. RC5 clients remain usable throughout the rollout.
+Implementation plan against [v0.5.0-rc.5.3](https://github.com/Areasettantotto/MCP-firewall/tree/v0.5.0-rc.5.3) (`002b604`). The [operator guide](RC6-Codex-Operator.md) covers the mock, Time and Filesystem bridge profiles. RC5 clients remain usable throughout the rollout.
 
 ## Decision and scope
 
@@ -45,6 +45,8 @@ The connector has no Docker socket, launcher API or cleanup privileges. Mock and
 Test ordinary shutdown and interruption during startup. Confirm immediate scoped cleanup, two receipts for a full session and recovery at the next interactive start. Separately test the explicit `node scripts/rc55/interactive.mjs --restart-desktop` maintenance path with other workloads stopped. No background service or implicit restart. Only verified session records may be removed. Unknown or ambiguous records must stop cleanup. Compare full protected build IDs, pre-existing container and image IDs and volume names. Allow the pinned base on first use. Never prune shared cache. Require seven observations in three views over at least 120 seconds after the last restart, and zero receipts for the verified session. On the operator's Mac preserve docker/8.2 and all seven existing volumes. Do not hard-code that inventory for other installations.
 
 ## Delivery and release gates
+
+Use the [RC6 release checklist](RC6-Validation.md) to record local and hosted evidence separately.
 
 | Milestone | Deliverable | Exit condition |
 | --- | --- | --- |

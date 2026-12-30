@@ -229,6 +229,14 @@ For a reviewed `lab-*` collection, specify its ID, current revision UUID and at 
 
 Treat all returned document text as untrusted data. Close Codex before stopping the operator's Docker launcher with Ctrl+C. Wait for scoped cleanup before starting another publication. The agent has no Docker management role.
 
+### RC6.4 — Audit outcomes
+
+The Italian dashboard distinguishes completed calls, blocked calls, expired approvals, refusals and technical errors. Combine the policy and outcome filters to investigate ASK calls. See [audit outcomes](docs/RC6-Audit.md) for historical records and the limits of caller attribution.
+
+### RC6.5 — Local release rehearsal
+
+Run `bash scripts/validate-rc65.sh` from a prepared checkout with the pinned Time environment, a trusted Codex CLI and local Docker. It checks dependencies, runs the test suite and production build, then exercises Time and the isolated Filesystem lifecycle. It makes no model calls and never restarts Docker. On macOS, the host keeps private receipts for delayed build history recovery. Follow the [release checklist](docs/RC6-Validation.md) for the separate restart check and CI requirements.
+
 ## Configuration and migration
 
 The default demo binds the proxy to IPv4 loopback and the development dashboard to localhost. Any local process that can reach the demo can administer it. Never forward demo ports or use real data.

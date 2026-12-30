@@ -17,7 +17,7 @@ export function environment(source: NodeJS.ProcessEnv) {
     if (!isAbsolute(path) || path.endsWith("/node_modules/.bin")) continue;
     try {
       const dir = realpathSync(path);
-      if (dir !== root && !dir.startsWith(root + sep)) paths.add(dir);
+      if (dir !== root && !dir.startsWith(root + sep) && !dir.endsWith("/node_modules/.bin")) paths.add(dir);
     } catch { /* Missing PATH entries are irrelevant. */ }
   }
   env.PATH = [...paths].join(delimiter);

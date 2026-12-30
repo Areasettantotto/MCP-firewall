@@ -25,6 +25,12 @@ The bridge reads one private client key from `MCP_AGENT_KEY_FILE`. The file and 
 
 All bridge profiles accept only the pinned SSE and session paths. Redirects, catalog changes and unsolicited server requests end the connection. Discovery and input validation precede dispatch. The proxy retains authority over policies, limits, review, execution and audit. Closing an SSE session cancels its pending requests on all adapters. A disconnect cannot undo a dispatched operation. Inspect the audit log before deciding how to handle an uncertain result. The bridge never reconnects or replays calls automatically.
 
+### Codex validation on Docker Desktop
+
+The macOS host launcher records each Codex lifecycle build in the existing private journal under `~/.mcp-firewall-builds`. A full run adds six receipts. Protect that directory like the operator account. Each receipt binds a full BuildKit ID and expected local name to the engine and builder. Short IDs, a history difference or a matching project name alone cannot authorize recovery. A mirror may display the Git origin or a blank name. Recovery requires the exact local name and completed state on the issuing builder.
+
+The next Codex or interactive launch checks for returning records. A separate [maintenance check](docs/RC6-Validation.md) can restart Docker Desktop and clear verified receipts. A restart affects all local projects. Never use global prune to reconcile a history mismatch.
+
 ### Codex sessions
 
 Only use a trusted installation, PATH and Codex home. The launcher resolves a local executable outside the checkout, checks the selected server name against the CLI inventory and starts an independent read-only session in a private directory. It passes a limited environment for account location, locale, terminal and executable search plus the path to the dedicated client key. It never forwards the project's service credentials or Node preload options. Keep the key file outside any workspace the agent can edit.

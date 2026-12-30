@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { existsSync, readFileSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, symlinkSync, existsSync, readFileSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { join, isAbsolute, delimiter } from "node:path";
 import { tmpdir } from "node:os";
 import { spawnSync } from "node:child_process";
@@ -105,4 +105,39 @@ test("repeated client cancellations release transport slots even without SSE rep
   assert.equal(sent.length, 40);
   stream.close();
   await transport.close();
+});
+
+test("RC6.5 launcher excludes canonical npm bin directories even with a trailing slash", t => {
+  const dir = realpathSync(mkdtempSync(join(tmpdir(), "firewall-path-")));
+  t.after(() => rmSync(dir, { recursive:true, force:true }));
+  mkdirSync(join(dir,"node_modules",".bin"), {recursive:true});
+  symlinkSync(join(dir,"node_modules",".bin"),join(dir,"alias"));
+  assert.equal(environment({PATH:[dir+"/node_modules/.bin/",dir+"/alias",dir].join(delimiter)}).PATH,dir);
+});
+
+test("RC6.5 early SSE result is withheld when the POST lacks client authentication", async t => {
+  const headers = { "x-mcp-firewall-auth": "client", "content-type": "text/event-stream" };
+  const posted = Promise.withResolvers();
+  let stream;
+  t.mock.method(globalThis, "fetch", async (_, init) => {
+    if (init.method === "POST") {
+      stream.enqueue(Buffer.from('event: message\ndata: {"jsonrpc":"2.0","id":1,"result":{}}\n\n'));
+      return posted.promise;
+    }
+    return new Response(new ReadableStream({ start(controller) {
+      stream = controller;
+      stream.enqueue(Buffer.from("event: endpoint\ndata: /messages?sessionId=13a9767e-6b26-49bf-abbf-2ac5d9b737aa\n\n"));
+    } }), { headers });
+  });
+  const transport = new FirewallTransport("test");
+  const delivered=[];
+  transport.onmessage = m=>delivered.push(m);
+  await transport.start();
+  const request = transport.send({jsonrpc:"2.0",method:"tools/list",id:1});
+  await new Promise(resolve=>setImmediate(resolve));
+  assert.deepEqual(delivered,[]);
+  posted.resolve(new Response(null,{status:202}));
+  await assert.rejects(request);
+  assert.equal(transport.failure,"authentication");
+  assert.deepEqual(delivered,[]);
 });
