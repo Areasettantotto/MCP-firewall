@@ -1,5 +1,6 @@
 import { z } from "zod";
 import type { Readable } from "node:stream";
+import { fileId, labId as collectionId } from "./filesystem-public.js";
 import { digest, prepare, fixtures } from "./filesystem-contract.js";
 
 const settings = z.strictObject({
@@ -17,14 +18,13 @@ const settings = z.strictObject({
 });
 
 const hash = z.string().regex(/^[0-9a-f]{64}$/);
-const collectionId = z.string().regex(/^lab-[a-z0-9][a-z0-9-]{0,26}$/);
 const custom = settings.extend({
   publication: z.strictObject({ mode: z.literal("snapshot"), collection: collectionId, fingerprint: hash }),
 });
 const manifest = z.strictObject({
   schema: z.literal(1), collection: collectionId, revision: z.uuid(),
   documents: z.array(z.strictObject({
-    file_id: z.string().regex(/^[a-z0-9][a-z0-9_-]{0,47}[.](txt|md)$/),
+    file_id: fileId,
     bytes: z.number().int().min(0).max(65536), sha256: hash,
   })).min(1).max(100),
 });

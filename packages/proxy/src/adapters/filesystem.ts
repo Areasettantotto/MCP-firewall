@@ -2,24 +2,12 @@ import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
 import type { Transport } from "@modelcontextprotocol/sdk/shared/transport.js";
 import { ListToolsResultSchema, McpError, ToolListChangedNotificationSchema,
-  type CallToolRequest, type Tool } from "@modelcontextprotocol/sdk/types.js";
+  type CallToolRequest } from "@modelcontextprotocol/sdk/types.js";
 import { z } from "zod";
 import { checkBytes, checkList, checkTools, reply, textOf } from "./filesystem-contract.js";
+import { catalog, list, listInput, read, readInput } from "./filesystem-public.js";
 import { resolveSnapshot } from "./publication.js";
 import type { AdapterHealth, DownstreamAdapter } from "./types.js";
-
-const list = "filesystem__list_directory";
-const read = "filesystem__read_text_file";
-const alias = "^[a-z0-9][a-z0-9_-]{0,47}[.](txt|md)$";
-const listInput = z.strictObject({});
-const readInput = z.strictObject({ file_id: z.string().max(52).regex(new RegExp(alias)) });
-const catalog: Tool[] = [
-  { name: list, description: "List published text documents.",
-    inputSchema: { type: "object", properties: {}, additionalProperties: false } },
-  { name: read, description: "Read a published text document after operator approval.",
-    inputSchema: { type: "object", properties: { file_id: { type: "string", pattern: alias } },
-      required: ["file_id"], additionalProperties: false } },
-];
 
 const invalid = () => new McpError(-32602, "Richiesta Filesystem non valida");
 function parse(params: CallToolRequest["params"]) {

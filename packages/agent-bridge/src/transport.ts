@@ -1,12 +1,14 @@
+import { snapshotHeader } from "@firewall/proxy/filesystem-public";
 import type { Transport } from "@modelcontextprotocol/sdk/shared/transport.js";
 import { JSONRPCMessageSchema, type JSONRPCMessage } from "@modelcontextprotocol/sdk/types.js";
 
 const origin = "http://127.0.0.1:3001";
 const endpoint = /^\/messages\?sessionId=[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/;
-const limit = 64 * 1024;
+// Escaping one control byte as a JSON Unicode escape costs six wire bytes.
+const filesystemFrame = 6 * 65536 + 4096;
 
 // Bound bytes before decoding. Both the pinned SSE server and stdio use LF.
-export async function* frames(source: AsyncIterable<Uint8Array>, delimiter: string) {
+export async function* frames(source: AsyncIterable<Uint8Array>, delimiter: string, limit = 65536) {
   const decoder = new TextDecoder("utf-8", { fatal: true });
   let buffer: Buffer = Buffer.alloc(0);
   for await (const chunk of source) {
@@ -34,9 +36,9 @@ export class FirewallTransport implements Transport {
   private readonly pending = new Map<number, Promise<void>>();
   private readonly cancelled = new Set<number>();
   private readonly headers: Record<string, string>;
-  failure: "authentication" | "transport" = "transport";
+  failure: "authentication" | "snapshot" | "transport" = "transport";
 
-  constructor(key: string) {
+  constructor(key: string, private readonly snapshot?: string) {
     this.headers = { Authorization: "Bearer " + key };
   }
 
@@ -51,12 +53,18 @@ export class FirewallTransport implements Transport {
 
   async start() {
     const response = await fetch(origin + "/sse", {
-      headers: { ...this.headers, Accept: "text/event-stream" },
+      headers: { ...this.headers, Accept: "text/event-stream",
+        ...(this.snapshot && { [snapshotHeader]: this.snapshot }) },
       redirect: "error", signal: this.stop.signal,
     });
+    if (this.snapshot && (response.status === 409 ||
+        (response.status === 200 && response.headers.get(snapshotHeader) !== "matched"))) {
+      this.failure = "snapshot";
+      throw Error();
+    }
     this.verify(response, 200);
     if (!response.body || response.headers.get("content-type") !== "text/event-stream") throw Error();
-    const events = frames(response.body, "\n\n");
+    const events = frames(response.body, "\n\n", this.snapshot ? filesystemFrame : undefined);
     const first = await events.next();
     const prefix = "event: endpoint\ndata: ";
     if (first.done || !first.value.startsWith(prefix)) throw Error();

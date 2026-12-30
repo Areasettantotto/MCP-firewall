@@ -29,9 +29,13 @@ export async function start(t, authenticated, profile = "mock", fixture = false)
   const dir = realpathSync(mkdtempSync(join(tmpdir(), "firewall-loopback-")));
   const log = join(dir, "calls");
   writeFileSync(log, "");
-  const preload = fixture ? ["--import", "./tests/fixtures/agent-time.mjs"] : [];
+  const fs = profile === "filesystem";
+  const revision = randomUUID();
+  const preload = fs ? ["--import", "./tests/fixtures/agent-filesystem.mjs"] :
+    fixture ? ["--import", "./tests/fixtures/agent-time.mjs"] : [];
   const proxy = spawn(process.execPath, [...preload, "packages/proxy/dist/index.js"], {
     env: { NODE_ENV: "test", PORT: port, MCP_DOWNSTREAM: profile, TEST_DISPATCH_LOG: log,
+      ...(fs ? { MCP_FS_COLLECTION: "demo-v1", MCP_FS_REVISION: revision } : {}),
       ...(authenticated ? { MCP_API_KEY: key, MCP_APPROVAL_KEY: admin } : {}) },
     stdio: ["ignore", "ignore", "pipe"],
   });
@@ -45,18 +49,18 @@ export async function start(t, authenticated, profile = "mock", fixture = false)
   const env = { TEST_PORT: port, MCP_AGENT_KEY_FILE: join(dir, "client") };
   writeFileSync(env.MCP_AGENT_KEY_FILE, key, { mode: 0o600 });
   const args = ["--import", "./tests/fixtures/agent-port.mjs", "packages/agent-bridge/dist/index.js"];
-  const check = () => {
-    const run = spawnSync(process.execPath, [...args, "check", "--profile", profile],
+  const check = (...extra) => {
+    const run = spawnSync(process.execPath, [...args, "check", "--profile", profile, ...extra],
       { env, encoding: "utf8", timeout: 6000 });
     assert.ifError(run.error);
     assert.equal(run.stderr, "");
     return JSON.parse(run.stdout);
   };
-  const agent = async () => {
+  const agent = async (...extra) => {
     const client = new Client({ name: "test", version: "1" });
     t.after(() => client.close());
     await client.connect(new StdioClientTransport({
-      command: process.execPath, args: [...args, "stdio", "--profile", profile], env,
+      command: process.execPath, args: [...args, "stdio", "--profile", profile, ...extra], env,
     }), { timeout: 5000 });
     return client;
   };
@@ -68,5 +72,5 @@ export async function start(t, authenticated, profile = "mock", fixture = false)
     });
     return data ? response.status : response.json();
   };
-  return { api, agent, check, url, key, admin, env, dir, log };
+  return { api, agent, check, url, key, admin, env, dir, log, revision };
 }

@@ -23,13 +23,19 @@ Use only a trusted local proxy on `127.0.0.1:3001`. The bridge requires the auth
 
 The bridge reads one private client key from `MCP_AGENT_KEY_FILE`. The file and its immediate parent must belong to the current user with no group or other access. Use modes 600 and 700 respectively. Symlinks and multiply linked files are rejected. Never pass the project environment, approval key, bot token or database secrets to an agent. Same-user shell access can still expose credentials. The firewall covers only calls sent through the proxy. The agent's shell, network, other servers and direct file access are outside its scope. Approved output can reach a model.
 
-Both bridge profiles accept only the pinned SSE and session paths. Redirects, catalog changes and unsolicited server requests end the connection. Discovery and input validation precede dispatch. The proxy retains authority over policies, limits, review, execution and audit. Closing an SSE session cancels its pending requests on all adapters. A disconnect cannot undo a dispatched operation. Inspect the audit log before deciding how to handle an uncertain result. The bridge never reconnects or replays calls automatically.
+All bridge profiles accept only the pinned SSE and session paths. Redirects, catalog changes and unsolicited server requests end the connection. Discovery and input validation precede dispatch. The proxy retains authority over policies, limits, review, execution and audit. Closing an SSE session cancels its pending requests on all adapters. A disconnect cannot undo a dispatched operation. Inspect the audit log before deciding how to handle an uncertain result. The bridge never reconnects or replays calls automatically.
 
 ### Codex sessions
 
 Only use a trusted installation, PATH and Codex home. The launcher resolves a local executable outside the checkout, checks the selected server name against the CLI inventory and starts an independent read-only session in a private directory. It passes a limited environment for account location, locale, terminal and executable search plus the path to the dedicated client key. It never forwards the project's service credentials or Node preload options. Keep the key file outside any workspace the agent can edit.
 
 The launcher does not isolate other registrations, plugins, hooks or instructions in the trusted Codex configuration. Review them before use. The CLI may store normal session history. Only use synthetic requests. The launcher supplies no initial prompt, changes no global registration and never grants or approves a tool. Time arguments, output zones and structured fields are validated independently in the bridge. Only the operator can grant Time access through the proxy's exact rules.
+
+### Filesystem bridge
+
+The bridge sends its expected publication in the `X-MCP-Firewall-Snapshot` header on authenticated SSE startup. The proxy acknowledges a match with a fixed value. Mismatches fail before session creation. The bridge refuses older proxies without that acknowledgment. The default matches only the built-in demo. A lab match requires both the collection and a fresh revision UUID. The proxy serves one immutable publication for its lifetime. Replacing it closes the connection and requires a new session.
+
+Alias selection restricts reads through this bridge. Other authenticated clients remain subject to the proxy's own controls. An authorized listing includes every alias and byte count. Keep identifiers synthetic. The bridge validates the listing and returns only a single text block for approved reads. It rejects malformed Unicode, embedded NULs, mixed content and text over 64 KiB. Filesystem SSE frames allow up to 388 KiB for JSON escaping. Incoming stdio frames remain capped at 64 KiB. Text is untrusted and may contain instructions. Neither the bridge nor the Codex session launcher receives Docker control or a dashboard credential from this integration.
 
 ## Filesystem pilot
 

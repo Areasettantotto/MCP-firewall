@@ -1,14 +1,17 @@
 import { isDeepStrictEqual } from "node:util";
 import { catalog, matchTime } from "@firewall/proxy/time-contract";
 import type { CallToolRequest, CallToolResult, ListToolsResult } from "@modelcontextprotocol/sdk/types.js";
+import { filesystemProfile } from "./filesystem.js";
 import * as mock from "./mock.js";
 
-export type Profile = "mock" | "time";
+export type Profile = "mock" | "time" | "filesystem";
 export function isProfile(value: unknown): value is Profile {
-  return value === "mock" || value === "time";
+  return value === "mock" || value === "time" || value === "filesystem";
 }
 
-export function select(profile: Profile) {
+export function select(profile: Profile, extra: string[] = []) {
+  if (profile === "filesystem") return filesystemProfile(extra);
+  if (extra.length) throw Error();
   if (profile === "mock") return {
     catalog: mock.catalog,
     validate: mock.validateCatalog,

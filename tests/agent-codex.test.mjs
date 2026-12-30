@@ -13,7 +13,7 @@ const read = "time__get_current_time", convert = "time__convert_time";
 const args = { source_timezone: "UTC", target_timezone: "Asia/Tokyo", time: "12:00" };
 
 test("Time pins the entire catalog and validates strict arguments", () => {
-  assert.throws(() => select("filesystem"));
+  assert.throws(() => select("other"));
   const [a, b] = structuredClone(time.catalog.tools);
   time.validate({ tools: [b, a] });
   for (const tools of [[a], [b, b], [a, b, a], [a, { ...b, description: "changed" }],

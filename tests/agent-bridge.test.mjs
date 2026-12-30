@@ -43,7 +43,7 @@ test("check requires an explicit profile, ignores env credentials and prints onl
   const env = setup(t);
   const run = (...args) => spawnSync(process.execPath, [...fixture, "check", ...args],
     { env, encoding: "utf8", timeout: 8000 });
-  for (const args of [[], ["--profile", "filesystem"], ["--profile", "mock", "--url", "private-fixture"]]) {
+  for (const args of [[], ["--profile", "other"], ["--profile", "mock", "--url", "private-fixture"]]) {
     const result = run(...args);
     assert.equal(result.status, 1);
     assert.equal(JSON.parse(result.stdout).failure, "configuration");

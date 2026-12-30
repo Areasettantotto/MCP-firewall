@@ -96,3 +96,40 @@ test("Time refuses before dispatch, revokes cancellation and EOF, dispatches one
     assert.equal(calls(), convert + "\n");
     assert.deepEqual(await queue(), []);
   });
+
+test("Filesystem sessions bind the selected publication, isolate clients and revalidate before dispatch",
+  { timeout: 30000 }, async t => {
+    const { api, agent, check, revision } = await start(t, true, "filesystem");
+    const list = "filesystem__list_directory", read = "filesystem__read_text_file";
+    const queue = () => api("pending_approvals");
+    const pending = id => until(async () => (await queue()).find(row => row.arguments_json.file_id === id));
+    const decide = (row, decision) => api("approvals/" + row.id + "/decide", { decision });
+    assert.equal(check("--collection", "lab-orders", "--revision", revision,
+      "--allow-read", "guida.md").failure, "snapshot");
+    assert.equal(check("--revision", crypto.randomUUID()).failure, "snapshot");
+    assert.equal(check("--revision", revision).ready, true);
+    assert.deepEqual(await api("audit_logs"), []);
+    const first = await agent(), second = await agent("--allow-read", "vuoto.txt");
+    const readFile = (client, file_id) => call(client, read, { file_id });
+    assert.equal((await readFile(first, "vuoto.txt")).isError, true);
+    assert.equal((await readFile(second, "guida.md")).isError, true);
+    assert.deepEqual(await api("audit_logs"), []);
+    assert.equal(JSON.parse((await call(second, list, {})).content[0].text).length, 4);
+    const abandoned = assert.rejects(readFile(first, "guida.md"), /closed/i);
+    const old = await pending("guida.md");
+    const empty = readFile(second, "vuoto.txt");
+    const other = await pending("vuoto.txt");
+    await first.close();
+    await abandoned;
+    await until(async () => (await queue()).length === 1);
+    assert.equal(await decide(old, "approved"), 409);
+    assert.equal(await decide(other, "approved"), 204);
+    assert.equal((await empty).content[0].text, "");
+    const revoked = readFile(second, "vuoto.txt");
+    const row = await pending("vuoto.txt");
+    const policy = (await api("policies")).find(rule => rule.tool_pattern === read);
+    assert.equal(await api("policies/" + policy.id, { action: "block" }, "PATCH"), 200);
+    assert.equal(await decide(row, "approved"), 204);
+    assert.equal((await revoked).content[0].text, "Blocked by policy.");
+    assert.deepEqual(await queue(), []);
+  });

@@ -2,7 +2,7 @@ import { spawn, spawnSync } from "node:child_process";
 import { accessSync, constants, mkdtempSync, realpathSync, rmdirSync, statSync } from "node:fs";
 import { delimiter, isAbsolute, join, sep } from "node:path";
 import { fileURLToPath } from "node:url";
-import { isProfile, type Profile } from "./profiles.js";
+import { isProfile, select, type Profile } from "./profiles.js";
 
 const bridge = fileURLToPath(new URL("./index.js", import.meta.url));
 const root = realpathSync(fileURLToPath(new URL("../../../", import.meta.url)));
@@ -36,10 +36,11 @@ export function executable(env: NodeJS.ProcessEnv) {
   throw Error();
 }
 
-export function registration(profile: Profile) {
+export function registration(profile: Profile, extra: string[] = []) {
+  select(profile, extra);
   const options = {
     command: process.execPath,
-    args: [bridge, "stdio", "--profile", profile],
+    args: [bridge, "stdio", "--profile", profile, ...extra],
     env_vars: ["MCP_AGENT_KEY_FILE"],
     startup_timeout_sec: 20,
     tool_timeout_sec: 170,
@@ -56,10 +57,14 @@ export function unregistered(output: string, profile: Profile) {
 }
 
 export async function launch(args: string[]) {
-  const [flag, profile] = args;
+  const [flag, profile, ...extra] = args;
   const keyFile = process.env.MCP_AGENT_KEY_FILE;
-  if (args.length !== 2 || flag !== "--profile" || !isProfile(profile) || !keyFile)
+  if (flag !== "--profile" || !isProfile(profile) || !keyFile)
     return "configuration";
+  let config: string[];
+  try { config = registration(profile, extra); } catch { return "configuration"; }
+  if (profile === "filesystem")
+    console.error("An approved listing shows every alias and size. The read selection only limits document contents.");
   const env = environment(process.env);
   let cli: string;
   try { cli = executable(env); } catch { return "cli"; }
@@ -70,13 +75,13 @@ export async function launch(args: string[]) {
     });
     if (list.status !== 0) return "cli";
     if (!unregistered(list.stdout, profile)) return "registration";
-    const check = spawnSync(process.execPath, [bridge, "check", "--profile", profile], {
+    const check = spawnSync(process.execPath, [bridge, "check", ...args], {
       cwd, env: { MCP_AGENT_KEY_FILE: keyFile }, timeout: 21_000, stdio: "ignore",
     });
     if (check.status !== 0) return "check";
 
     // No initial prompt, shell, automatic approval flag or global registration.
-    const child = spawn(cli, ["--no-daemon", "--sandbox", "read-only", ...registration(profile)],
+    const child = spawn(cli, ["--no-daemon", "--sandbox", "read-only", ...config],
       { cwd, env: { ...env, MCP_AGENT_KEY_FILE: keyFile }, stdio: "inherit" });
     const forward = (signal: NodeJS.Signals) => { child.kill(signal); };
     const signals = ["SIGINT", "SIGTERM", "SIGHUP"] as const;

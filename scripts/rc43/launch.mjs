@@ -122,6 +122,11 @@ export async function serve({ root, snapshot, scenario, container, revision, ver
       const { verifyFirewall } = await import("../../tests/filesystem-live.mjs");
       await verifyFirewall(url, config.MCP_API_KEY, config.MCP_APPROVAL_KEY, config.MCP_FS_REVISION, snapshot);
       if (scenario) {
+        if (scenario.codex) {
+          step("Codex Filesystem " + scenario.phase);
+          const { verifyAgent } = await import("../../tests/codex-filesystem-live.mjs");
+          await verifyAgent(scenario, url, config);
+        }
         step("ciclo di vita " + scenario.phase);
         const { exercise } = await import("../../tests/lifecycle-live.mjs");
         await exercise(scenario, url, config, () => {

@@ -8,6 +8,7 @@ import {
 } from "@modelcontextprotocol/sdk/types.js";
 import { approvalKey, db, host, key, origin, port, telegram } from "./config.js";
 import { startTelegram } from "./telegram.js";
+import { matchesSnapshot, snapshotHeader } from "./adapters/filesystem-public.js";
 import { downstream } from "./downstream.js";
 import { localRules, ruleInput } from "./policy.js";
 import { choice, decide, expireStale, pending } from "./approvals.js";
@@ -52,7 +53,14 @@ app.use((req, res, next) => {
 });
 
 const sessions = new Map<string, SSEServerTransport>();
-app.get("/sse", async (_req, res) => {
+app.get("/sse", async (req, res) => {
+  // Opt-in constraint on this immutable session. No publication metadata in the reply.
+  const expected = req.get(snapshotHeader);
+  if (expected !== undefined) {
+    if (!key || downstream.health().status !== "ready" ||
+        !matchesSnapshot(expected, downstream.publication?.())) return res.sendStatus(409);
+    res.set(snapshotHeader, "matched");
+  }
   const transport = new SSEServerTransport("/messages", res);
   const session = new AbortController();
   const server = makeServer(session.signal);

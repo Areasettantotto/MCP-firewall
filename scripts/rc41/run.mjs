@@ -285,7 +285,18 @@ async function launch(command, scenario, batch = {}) {
 
 if (process.argv[2] === "--verify-lifecycle") {
   const report = process.argv.length === 4 && process.argv[3] === "--report-builds";
-  requireSafe(process.argv.length === 3 || report, "Modalità non valida");
+  const codex = process.argv.length === 4 && process.argv[3] === "--codex";
+  requireSafe(process.argv.length === 3 || report || codex, "Modalità non valida");
+  let verifyInventory;
+  if (codex) {
+    // Refuse missing local prerequisites before the first Docker operation.
+    const { executable, environment } = await import("../../packages/agent-bridge/dist/launcher.js");
+    executable(environment(process.env));
+    await import("../../tests/codex-filesystem-live.mjs");
+    const { preserveInventory } = await import("../rc63/inventory.mjs");
+    const { docker } = await import("../rc55/interactive.mjs");
+    verifyInventory = preserveInventory(docker);
+  }
   if (report) {
     const channel = fstatSync(3);
     requireSafe(channel.isSocket() || channel.isFIFO(), "Canale privato di validazione richiesto");
@@ -293,6 +304,7 @@ if (process.argv[2] === "--verify-lifecycle") {
   const { scenarios } = await import("../rc54/lifecycle.mjs");
   const batch = {};
   for (const scenario of await scenarios()) {
+    scenario.codex = codex;
     console.log("RC5.4 | Avvio", scenario.phase);
     await launch(scenario.snapshot ? "--verify-collection" : "--verify-clean", scenario, batch);
     if (process.exitCode) break;
@@ -302,5 +314,10 @@ if (process.argv[2] === "--verify-lifecycle") {
     // Private pipe to the operator's release check, never stdout or a saved report.
     if (report) writeFileSync(3, JSON.stringify(batch.history.receipt()));
     console.log("RC5.4 PASS | A → B → demo | revisioni, sessioni e cronologia verificate | build rimosse 6/6");
+    if (verifyInventory) {
+      const inventory = verifyInventory();
+      console.log("RC6.3 PASS | Codex Filesystem | A → B → demo | volumi preservati", inventory.volumes,
+        "| build preesistenti preservate", inventory.builds, "| container e immagini verificati");
+    }
   }
 } else await launch(process.argv[2]);

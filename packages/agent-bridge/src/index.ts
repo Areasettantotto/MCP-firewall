@@ -9,7 +9,7 @@ import { isProfile, select } from "./profiles.js";
 import { AgentStdio } from "./stdio.js";
 import { FirewallTransport } from "./transport.js";
 
-const identity = { name: "mcp-firewall-bridge", version: "0.6.0-rc.6.2" };
+const identity = { name: "mcp-firewall-bridge", version: "0.6.0-rc.6.3" };
 const [mode, flag, profile, ...extra] = process.argv.slice(2);
 const check = mode === "check";
 const client = new Client(identity);
@@ -18,9 +18,10 @@ let transport: FirewallTransport | undefined;
 let category = "configuration";
 
 async function start() {
-  if ((!check && mode !== "stdio") || flag !== "--profile" || !isProfile(profile) || extra.length)
+  if ((!check && mode !== "stdio") || flag !== "--profile" || !isProfile(profile))
     throw Error();
-  const { catalog, prepare, validate } = select(profile);
+  const selected = select(profile, extra);
+  const { catalog, prepare, validate } = selected;
   async function discover(signal?: AbortSignal) {
     // Do not compile server-provided output schemas in the SDK's cache.
     const result = await client.request({ method: "tools/list" }, ListToolsResultSchema,
@@ -28,7 +29,8 @@ async function start() {
     validate(result);
   }
 
-  transport = new FirewallTransport(readKey(process.env.MCP_AGENT_KEY_FILE));
+  transport = new FirewallTransport(readKey(process.env.MCP_AGENT_KEY_FILE),
+    "snapshot" in selected ? selected.snapshot : undefined);
   category = "transport";
   const timer = setTimeout(() => void transport?.close(), 20_000);
   try {
@@ -87,7 +89,7 @@ try {
   await start();
 } catch {
   await transport?.close();
-  if (transport?.failure === "authentication") category = "authentication";
+  if (transport && transport.failure !== "transport") category = transport.failure;
   if (check) console.log(JSON.stringify({ ready: false, profile: isProfile(profile) ? profile : null,
     tools: 0, failure: category }));
   else console.error("Bridge unavailable (" + category + ").");

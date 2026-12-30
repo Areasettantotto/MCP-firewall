@@ -3,7 +3,10 @@
   "license": "MIT",
   "private": true,
   "type": "module",
-  "exports": { "./time-contract": "./dist/adapters/time-contract.js" },
+  "exports": {
+    "./time-contract": "./dist/adapters/time-contract.js",
+    "./filesystem-public": "./dist/adapters/filesystem-public.js"
+  },
   "scripts": { "build": "tsc", "dev": "tsx watch src/index.ts", "start": "node dist/index.js" },
   "dependencies": {
     "@modelcontextprotocol/sdk": "1.32.3",
